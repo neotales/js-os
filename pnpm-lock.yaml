@@ -164,20 +164,48 @@ settings:
 
 importers:
 
-  npm/is-elevated:
+  .:
+    devDependencies:
+      playwright:
+        specifier: 1.65.0
+        version: 1.65.0
+
+  os/npm/darwin-keychain: {}
+
+  os/npm/is-elevated:
     optionalDependencies:
       koffi:
         specifier: ^2.9.0
         version: 2.16.3
 
-  npm/win-registry: {}
+  os/npm/linux-libsecret: {}
+
+  os/npm/win-cred: {}
+
+  os/npm/win-registry: {}
 
 packages:
 
   koffi@2.16.3:
     resolution: {integrity: sha512-E9y1AsgYGlaxMhcZzHr8y96QF2U5XzA12GGVAfbWqIubTwPNMXQarfBzePNXHe0xtIEtNd6ifAv3GAKYGUeBAQ==}
 
+  playwright-core@1.65.0:
+    resolution: {integrity: sha512-vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.65.0:
+    resolution: {integrity: sha512-F3AMWcR44qMBt4kq+6Kb6mX7bjGXshktKFOPULd7reED6ZJWevjbNRqysP7q+AATE9kdPEZBibex1BYsvpVoeA==}
+    engines: {node: '>=20'}
+    hasBin: true
+
 snapshots:
 
   koffi@2.16.3:
     optional: true
+
+  playwright-core@1.65.0: {}
+
+  playwright@1.65.0:
+    dependencies:
+      playwright-core: 1.65.0
