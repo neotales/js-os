@@ -18,7 +18,7 @@ const buildRoot = join(root, ".build", lane || "unknown");
 const selection = Bun.argv.slice(3).filter((arg) => arg !== "--");
 const runAsyncTests = lane === "async" || process.env.PLAB_ASYNC_TESTS === "1";
 const workerdPort = Number(process.env.PLAB_WORKERD_PORT ?? "19082");
-const lanes = ["bun", "async", "node", "deno", "ende", "workerd", "quickjs", "txiki", "clearscript", "jerry", "chromium", "firefox", "webkit", "vaeljs", "vaeljs-native"];
+const lanes = ["bun", "async", "node", "deno", "ende", "workerd", "quickjs", "txiki", "clearscript", "jerry", "chromium", "firefox", "webkit", "vaeljs", "vaeljs-native", "vaeljs-lite", "vaeljs-lite-native"];
 
 if (!lanes.includes(lane)) {
   console.error(`usage: bun eng/scripts/test-lane.ts <${lanes.join("|")}>`);
@@ -33,7 +33,7 @@ for (const suite of suites) {
     if (lane === "bun" || lane === "async") await runBun(suite.entry);
     else if (lane === "deno") await spawn("deno", jsRuntimeArgs(suite.entry));
     else if (lane === "ende") await spawn("ende", jsRuntimeArgs(suite.entry));
-    else if (lane === "vaeljs" || lane === "vaeljs-native") await runVaeljs(suite.entry);
+    else if (lane.startsWith("vaeljs")) await runVaeljs(suite.entry);
     else if (lane === "node") await spawn("node", [await bundle(suite.entry)]);
     else if (lane === "quickjs") {
       const argsProbe = process.env.QUICKJS_PROCESS_ARGS_PROBE === "1" &&
@@ -71,9 +71,15 @@ for (const suite of suites) {
 }
 
 async function runVaeljs(entry: string): Promise<void> {
-  const bin = Bun.which("vjs");
-  if (bin === null) throw new Error("vjs is not on PATH");
-  const flags = lane === "vaeljs"
+  const lite = lane.startsWith("vaeljs-lite");
+  const binName = lite ? "vjs-lite" : "vjs";
+  const bin = Bun.which(binName);
+  if (bin === null) {
+    console.log(`not run ${lane}: ${binName} is not on PATH`);
+    throw new Error(`not run ${lane}`);
+  }
+  const compat = lane === "vaeljs" || lane === "vaeljs-lite";
+  const flags = compat
     ? ["--no-config", "--no-allow-remote", "--no-npm", "--node-globals"]
     : ["--no-config", "--no-allow-remote", "--no-npm", "--no-node-compat", "--no-node-globals"];
   await runVaeljsModeProbe(bin, flags);
@@ -82,7 +88,7 @@ async function runVaeljs(entry: string): Promise<void> {
 
 async function runVaeljsModeProbe(bin: string, flags: string[]): Promise<void> {
   const probe = join(buildRoot, "vaeljs-mode-probe.ts");
-  if (lane === "vaeljs") {
+  if (lane === "vaeljs" || lane === "vaeljs-lite") {
     writeFileSync(probe, `import { strict as assert } from "node:assert";\nimport { get } from "vael:env";\nif (typeof process !== "object" || typeof Buffer !== "function") throw new Error("Node globals missing");\nassert.equal(typeof get, "function");\n`);
     await spawn(bin, [...flags, probe]);
     writeFileSync(probe, `if (typeof process !== "undefined") throw new Error("Node globals leaked into native mode");`);

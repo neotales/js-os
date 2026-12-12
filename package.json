@@ -20,6 +20,8 @@
     "test:webkit": "bun eng/scripts/test-lane.ts webkit",
     "test:vaeljs": "bun eng/scripts/test-lane.ts vaeljs",
     "test:vaeljs-native": "bun eng/scripts/test-lane.ts vaeljs-native",
+    "test:vaeljs-lite": "bun eng/scripts/test-lane.ts vaeljs-lite",
+    "test:vaeljs-lite-native": "bun eng/scripts/test-lane.ts vaeljs-lite-native",
     "test:matrix": "vjs --no-config --no-allow-remote --no-npm --node-globals eng/scripts/test-matrix.vts",
     "sync:ende": "vjs eng/scripts/sync-ende.vts",
     "check:ende": "vjs SYNC_ENDE_MODE=check eng/scripts/sync-ende.vts",

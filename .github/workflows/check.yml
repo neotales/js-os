@@ -33,6 +33,20 @@ jobs:
           tar -xzf "$RUNNER_TEMP/${archive}" -C "$RUNNER_TEMP/vjs"
           echo "$RUNNER_TEMP/vjs" >> "$GITHUB_PATH"
 
+      - name: Install pinned VaelJS Lite
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=v0.0.0-alpha.15
+          archive="vjs-lite-${version}-linux-amd64.tar.gz"
+          base="https://github.com/neotales/vaeljs/releases/download/${version}"
+          curl --fail --location --silent --show-error "${base}/${archive}" -o "$RUNNER_TEMP/${archive}"
+          curl --fail --location --silent --show-error "${base}/SHA256SUMS.txt" -o "$RUNNER_TEMP/SHA256SUMS.txt"
+          (cd "$RUNNER_TEMP" && grep "  ${archive}$" SHA256SUMS.txt | sha256sum --check --strict)
+          mkdir -p "$RUNNER_TEMP/vjs-lite"
+          tar -xzf "$RUNNER_TEMP/${archive}" -C "$RUNNER_TEMP/vjs-lite"
+          echo "$RUNNER_TEMP/vjs-lite" >> "$GITHUB_PATH"
+
       - name: Set up Bun 1.4.4
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -73,6 +87,12 @@ jobs:
 
       - name: Test VaelJS native profile
         run: bun run test:vaeljs-native -- os/is-elevated
+
+      - name: Test VaelJS Lite compatibility profile
+        run: bun run test:vaeljs-lite -- os/is-elevated
+
+      - name: Test VaelJS Lite native profile
+        run: bun run test:vaeljs-lite-native -- os/is-elevated
 
       - name: Verify focused VaelJS matrix reporting
         shell: bash
