@@ -5,11 +5,10 @@
 `@neotales/is-elevated` detects whether the current process is running with elevated privileges.
 On Unix-like systems this typically means root. On Windows it checks whether the current token is elevated.
 
-![logo](https://raw.githubusercontent.com/neotales/js-os/refs/heads/dev/eng/assets/logo.png)
+![logo](./logo.png)
 
 [![JSR](https://jsr.io/badges/@neotales/is-elevated)](https://jsr.io/@neotales/is-elevated)
 [![npm version](https://badge.fury.io/js/@neotales%2Fis-elevated.svg)](https://badge.fury.io/js/@neotales%2Fis-elevated)
-[![GitHub version](https://badge.fury.io/gh/neotales%2Fjs-lib.svg)](https://badge.fury.io/gh/neotales%2Fjs-lib)
 
 ## Documentation
 
@@ -42,7 +41,7 @@ The module README table is the support claim. A browser can still load `is-eleva
 | browsers | ❌ | one ESM bundle, no syntax rewrite; leaves ffi_*.ts out; node:module and bun:ffi are not loaded |
 | JerryScript | ❌ | no bundle; FFI files import host modules the IIFE cannot include |
 
-Load instructions: [runtime documentation](../../../docs/README.md).
+Runtime constraints are listed in [Runtime support](#runtime-support) above.
 
 ## Usage
 

@@ -2,11 +2,10 @@
 
 Linux secret storage backed by the freedesktop.org Secret Service through `libsecret`.
 
-![logo](https://raw.githubusercontent.com/neotales/js-os/refs/heads/dev/eng/assets/logo.png)
+![logo](./logo.png)
 
 [![JSR](https://jsr.io/badges/@neotales/linux-libsecret)](https://jsr.io/@neotales/linux-libsecret)
 [![npm version](https://badge.fury.io/js/@neotales%2Flinux-libsecret.svg)](https://badge.fury.io/js/@neotales%2Flinux-libsecret)
-[![GitHub version](https://badge.fury.io/gh/neotales%2Fjs-lib.svg)](https://badge.fury.io/gh/neotales%2Fjs-lib)
 
 ## Documentation
 

@@ -12,7 +12,7 @@ try {
     ffi = require(specifier);
 }
 catch (cause) {
-    throw new Error(`Unable to load ${specifier}. See https://github.com/neotales/js-lib/blob/dev/os/jsr/is-elevated/README.md#nodejs-ffi`, { cause });
+    throw new Error(`Unable to load ${specifier}. See https://github.com/neotales/js-os/blob/dev/os/jsr/is-elevated/README.md#nodejs-ffi`, { cause });
 }
 const advapi32 = ffi.dlopen("Advapi32.dll", {
     OpenProcessToken: { arguments: ["pointer", "u32", "pointer"], return: "u8" },

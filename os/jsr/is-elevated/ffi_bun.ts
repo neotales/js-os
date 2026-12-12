@@ -26,7 +26,7 @@ try {
   ffi = await import(/* @vite-ignore */ specifier) as BunFfiModule;
 } catch (cause) {
   throw new Error(
-    "Unable to load bun:ffi. See https://github.com/neotales/js-lib/blob/dev/os/jsr/is-elevated/README.md#runtime-support",
+    "Unable to load bun:ffi. See https://github.com/neotales/js-os/blob/dev/os/jsr/is-elevated/README.md#runtime-support",
     { cause },
   );
 }

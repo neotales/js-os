@@ -68,6 +68,7 @@ async function transpile(area: string, name: string): Promise<void> {
       async postBuild() {
         await Deno.copyFile(join(source, "README.md"), join(outDir, "README.md"));
         await Deno.copyFile(join(source, "LICENSE.md"), join(outDir, "LICENSE.md"));
+        await Deno.copyFile(join(source, "logo.png"), join(outDir, "logo.png"));
       },
     });
   } finally {

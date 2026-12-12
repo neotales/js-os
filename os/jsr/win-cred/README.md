@@ -2,11 +2,10 @@
 
 Windows Credential Manager secret storage.
 
-![logo](https://raw.githubusercontent.com/neotales/js-os/refs/heads/dev/eng/assets/logo.png)
+![logo](./logo.png)
 
 [![JSR](https://jsr.io/badges/@neotales/win-cred)](https://jsr.io/@neotales/win-cred)
 [![npm version](https://badge.fury.io/js/@neotales%2Fwin-cred.svg)](https://badge.fury.io/js/@neotales%2Fwin-cred)
-[![GitHub version](https://badge.fury.io/gh/neotales%2Fjs-lib.svg)](https://badge.fury.io/gh/neotales%2Fjs-lib)
 
 ## Documentation
 
@@ -41,7 +40,7 @@ documented unavailable error. That is a fail-closed failure, not support.
 | browsers | ❌ | one ESM bundle; no Credential Manager FFI backend |
 | JerryScript | ❌ | no native FFI; the test build specializes the real `ffi.ts` by removing its top-level-await backend region, and the default backend throws unavailable |
 
-Load instructions: [runtime documentation](../../../docs/README.md).
+Runtime constraints are listed in [Runtime support](#runtime-support) above.
 
 ## Secret Store API
 

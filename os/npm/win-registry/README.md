@@ -9,7 +9,7 @@ writes, enumerates, and deletes registry keys and values.
 It is a Windows module. It does not provide a registry on Linux or macOS, and
 it has no browser, QuickJS-ng, workerd, Ende, or ClearScript backend.
 
-![logo](https://raw.githubusercontent.com/neotales/js-os/refs/heads/dev/eng/assets/logo.png)
+![logo](./logo.png)
 
 [![JSR](https://jsr.io/badges/@neotales/win-registry)](https://jsr.io/@neotales/win-registry)
 [![npm version](https://badge.fury.io/js/@neotales%2Fwin-registry.svg)](https://badge.fury.io/js/@neotales%2Fwin-registry)
@@ -47,7 +47,7 @@ operations throw `RegistryError`. That is a safe failure, not support.
 | browsers | ❌ | one ESM bundle; no registry FFI backend |
 | JerryScript | ❌ | no native FFI; the test build specializes the real `registry.ts` by removing its top-level-await backend region, and the default backend throws unavailable |
 
-Load instructions: [runtime documentation](../../../docs/README.md).
+Runtime constraints are listed in [Runtime support](#runtime-support) above.
 
 ### Windows CI write test
 

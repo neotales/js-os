@@ -4,11 +4,10 @@
 
 `@neotales/darwin-keychain` provides simple macOS keychain access for generic passwords backed by `Security.framework` FFI.
 
-![logo](https://raw.githubusercontent.com/neotales/js-os/refs/heads/dev/eng/assets/logo.png)
+![logo](./logo.png)
 
 [![JSR](https://jsr.io/badges/@neotales/darwin-keychain)](https://jsr.io/@neotales/darwin-keychain)
 [![npm version](https://badge.fury.io/js/@neotales%2Fdarwin-keychain.svg)](https://badge.fury.io/js/@neotales%2Fdarwin-keychain)
-[![GitHub version](https://badge.fury.io/gh/neotales%2Fjs-lib.svg)](https://badge.fury.io/gh/neotales%2Fjs-lib)
 
 ## Documentation
 

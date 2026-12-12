@@ -49,7 +49,7 @@ export class RegistryError extends Error {
         "- Deno: run with --allow-ffi.",
         "- Node.js: use Node >= 26 with --experimental-ffi so the native",
         "  node:ffi backend can load. This source has no koffi fallback.",
-        "See https://github.com/neotales/js-lib/blob/dev/os/jsr/win-registry/README.md#runtime-support",
+        "See https://github.com/neotales/js-os/blob/dev/os/jsr/win-registry/README.md#runtime-support",
       ].join("\n"),
     );
   }

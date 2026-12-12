@@ -22,7 +22,7 @@ try {
   ffi = require(specifier) as NodeFfiModule;
 } catch (cause) {
   throw new Error(
-    `Unable to load ${specifier}. See https://github.com/neotales/js-lib/blob/dev/os/jsr/is-elevated/README.md#nodejs-ffi`,
+    `Unable to load ${specifier}. See https://github.com/neotales/js-os/blob/dev/os/jsr/is-elevated/README.md#nodejs-ffi`,
     { cause },
   );
 }

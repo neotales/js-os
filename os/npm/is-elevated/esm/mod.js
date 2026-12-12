@@ -23,10 +23,10 @@ function evalUnixElevation(cache = true) {
     return elevated;
 }
 function unsupportedNodeFfi() {
-    throw new Error("Unable to determine Windows process elevation because neither node:ffi nor koffi is available. Run Node.js >= 26 with --experimental-ffi, or install koffi. See https://github.com/neotales/js-lib/blob/dev/os/jsr/is-elevated/README.md#nodejs-ffi");
+    throw new Error("Unable to determine Windows process elevation because neither node:ffi nor koffi is available. Run Node.js >= 26 with --experimental-ffi, or install koffi. See https://github.com/neotales/js-os/blob/dev/os/jsr/is-elevated/README.md#nodejs-ffi");
 }
 function unsupportedRuntimeFfi() {
-    throw new Error(`Unable to determine Windows process elevation because the runtime FFI backend is unavailable.${"Deno" in globalThis ? " Run Deno with --allow-ffi." : ""} See https://github.com/neotales/js-lib/blob/dev/os/jsr/is-elevated/README.md#runtime-support`);
+    throw new Error(`Unable to determine Windows process elevation because the runtime FFI backend is unavailable.${"Deno" in globalThis ? " Run Deno with --allow-ffi." : ""} See https://github.com/neotales/js-os/blob/dev/os/jsr/is-elevated/README.md#runtime-support`);
 }
 function windows() {
     if ("process" in globalThis && process.platform === "win32")
