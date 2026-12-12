@@ -7,9 +7,36 @@
 type ElevationEvaluator = (cache?: boolean) => boolean;
 let elevated: boolean | undefined;
 
+type VaelHost = {
+  Vael?: { getBuiltInModule?: (specifier: string) => unknown };
+};
+
+function vaelBuiltIn(specifier: string): unknown {
+  const getBuiltInModule = (globalThis as VaelHost).Vael?.getBuiltInModule;
+  return typeof getBuiltInModule === "function"
+    ? getBuiltInModule.call((globalThis as VaelHost).Vael, specifier)
+    : undefined;
+}
+
+function vaelElevation(): boolean | undefined {
+  if (typeof (globalThis as VaelHost).Vael?.getBuiltInModule !== "function")
+    return undefined;
+  const nativeOsUser = vaelBuiltIn("vael:os/user") as { isElevated?: () => boolean } | undefined;
+  if (typeof nativeOsUser?.isElevated !== "function")
+    return undefined;
+  // Keep the native module as receiver; Vael methods may depend on `this`.
+  return nativeOsUser.isElevated.call(nativeOsUser);
+}
+
 function evalUnixElevation(cache = true): boolean {
   if (cache && elevated !== undefined)
     return elevated;
+
+  const nativeElevation = vaelElevation();
+  if (nativeElevation !== undefined) {
+    elevated = nativeElevation;
+    return nativeElevation;
+  }
 
   let uid: number | null = null;
   if ("process" in globalThis && process.geteuid)
@@ -40,6 +67,9 @@ function unsupportedRuntimeFfi(): never {
 }
 
 function windows(): boolean {
+  const nativeOs = vaelBuiltIn("vael:os") as { platform?: string } | undefined;
+  if (typeof nativeOs?.platform === "string")
+    return nativeOs.platform === "windows";
   if ("process" in globalThis && process.platform === "win32") return true;
   const nav = globalThis as { navigator?: { userAgentData?: { platform?: string } } };
   return nav.navigator?.userAgentData?.platform === "Windows";
@@ -49,7 +79,16 @@ let impl: ElevationEvaluator = evalUnixElevation;
 let isSupported = "process" in globalThis || "Deno" in globalThis || "Bun" in globalThis || "tjs" in globalThis;
 
 // #region is-elevated-runtime-backend
-if (isSupported && windows()) {
+if (isSupported && typeof (globalThis as VaelHost).Vael?.getBuiltInModule === "function") {
+  const nativeOsUser = vaelBuiltIn("vael:os/user") as { isElevated?: () => boolean } | undefined;
+  if (typeof nativeOsUser?.isElevated === "function") {
+    impl = () => nativeOsUser.isElevated!.call(nativeOsUser);
+    isSupported = true;
+  } else {
+    isSupported = false;
+    impl = unsupportedRuntimeFfi;
+  }
+} else if (isSupported && windows()) {
   let isNode = false;
   try {
     if ("Deno" in globalThis) {

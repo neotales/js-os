@@ -86,6 +86,10 @@ export function listSecretRecords(service) {
 let available = false;
 let gioAvailable = false;
 function hasNodeFfiHost() {
+    // Vael's Node compatibility shim may expose node:module without supporting
+    // createRequire for user scripts. Native FFI selection is not implemented.
+    if (typeof globalThis.Vael?.getBuiltInModule === "function")
+        return false;
     // workerd exposes a `process` compatibility shim whose node:module export is
     // not a usable createRequire. It has no libsecret backend either.
     if (typeof globalThis.WebSocketPair === "function") {

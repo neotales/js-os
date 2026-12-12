@@ -5,9 +5,29 @@
  */
 import "./_dnt.polyfills.js";
 let elevated;
+function vaelBuiltIn(specifier) {
+    const getBuiltInModule = globalThis.Vael?.getBuiltInModule;
+    return typeof getBuiltInModule === "function"
+        ? getBuiltInModule.call(globalThis.Vael, specifier)
+        : undefined;
+}
+function vaelElevation() {
+    if (typeof globalThis.Vael?.getBuiltInModule !== "function")
+        return undefined;
+    const nativeOsUser = vaelBuiltIn("vael:os/user");
+    if (typeof nativeOsUser?.isElevated !== "function")
+        return undefined;
+    // Keep the native module as receiver; Vael methods may depend on `this`.
+    return nativeOsUser.isElevated.call(nativeOsUser);
+}
 function evalUnixElevation(cache = true) {
     if (cache && elevated !== undefined)
         return elevated;
+    const nativeElevation = vaelElevation();
+    if (nativeElevation !== undefined) {
+        elevated = nativeElevation;
+        return nativeElevation;
+    }
     let uid = null;
     if ("process" in globalThis && process.geteuid)
         uid = process.geteuid();
@@ -29,6 +49,9 @@ function unsupportedRuntimeFfi() {
     throw new Error(`Unable to determine Windows process elevation because the runtime FFI backend is unavailable.${"Deno" in globalThis ? " Run Deno with --allow-ffi." : ""} See https://github.com/neotales/js-os/blob/dev/os/jsr/is-elevated/README.md#runtime-support`);
 }
 function windows() {
+    const nativeOs = vaelBuiltIn("vael:os");
+    if (typeof nativeOs?.platform === "string")
+        return nativeOs.platform === "windows";
     if ("process" in globalThis && process.platform === "win32")
         return true;
     const nav = globalThis;
@@ -37,7 +60,18 @@ function windows() {
 let impl = evalUnixElevation;
 let isSupported = "process" in globalThis || "Deno" in globalThis || "Bun" in globalThis || "tjs" in globalThis;
 // #region is-elevated-runtime-backend
-if (isSupported && windows()) {
+if (isSupported && typeof globalThis.Vael?.getBuiltInModule === "function") {
+    const nativeOsUser = vaelBuiltIn("vael:os/user");
+    if (typeof nativeOsUser?.isElevated === "function") {
+        impl = () => nativeOsUser.isElevated.call(nativeOsUser);
+        isSupported = true;
+    }
+    else {
+        isSupported = false;
+        impl = unsupportedRuntimeFfi;
+    }
+}
+else if (isSupported && windows()) {
     let isNode = false;
     try {
         if ("Deno" in globalThis) {
