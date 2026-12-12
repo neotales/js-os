@@ -1,99 +1,50 @@
-# Neotales JavaScript OS Libraries
+# @neotales/js-os
 
-Operating-system-specific TypeScript modules published to JSR and npm. Each module is maintained
-as two packages: a Deno-only JSR package in `jsr/` and a cross-runtime npm package in `npm/`.
+Standalone extraction of the operating-system libraries from `neotales/js-lib`. It contains five JSR packages and their generated npm twins: Darwin Keychain, Linux libsecret, elevation detection, Windows Credential Manager, and Windows Registry.
 
-[![GitHub version](https://badge.fury.io/gh/neotales%2Fjs-os.svg)](https://badge.fury.io/gh/neotales%2Fjs-os)
+The package names, package IDs, and versions are preserved from the source tree. The npm twins are generated output; edit the JSR package sources and regenerate them with `bun run transpile`.
 
-## Modules
+## Quickstart
 
-| Module            | JSR                        | npm                        | Platforms | Description                                                                  |
-| ----------------- | -------------------------- | -------------------------- | --------- | ---------------------------------------------------------------------------- |
-| `is-elevated`     | [JSR][jsr-is-elevated]     | [npm][npm-is-elevated]     | All       | Detect whether the current process is running with elevated privileges.      |
-| `win-registry`    | [JSR][jsr-win-registry]    | [npm][npm-win-registry]    | Windows   | Read and write the Windows Registry via FFI.                                 |
-| `win-cred`        | [JSR][jsr-win-cred]        | [npm][npm-win-cred]        | Windows   | Windows Credential Manager read/write/list helpers.                          |
-| `darwin-keychain` | [JSR][jsr-darwin-keychain] | [npm][npm-darwin-keychain] | macOS     | macOS Keychain secret storage helpers.                                       |
-| `linux-libsecret` | [JSR][jsr-linux-libsecret] | [npm][npm-linux-libsecret] | Linux     | Secret storage backed by `libsecret` (GNOME Keyring/KWallet Secret Service). |
-
-Planned modules are tracked in [docs/ROADMAP.md](./docs/ROADMAP.md).
-
-## Stability
-
-Each library may introduce breaking changes before reaching `1.0.0`. After `1.0.0`, a breaking
-change requires a major-version release.
-
-Most modules are thin wrappers around operating-system APIs and should not need substantial changes
-unless the operating system changes an API or a bug requires a fix. Once a module is stable, releases
-may stop as long as it continues to work with future Node.js, Deno, and Bun versions.
-
-## Workflow
+Install VaelJS from the official [VaelJS releases](https://github.com/neotales/vaeljs/releases).
+Choose the `vjs` archive matching your operating system and architecture, download the matching
+`SHA256SUMS.txt`, and verify the archive against that checksum file before extracting it. For
+example, on Linux x86-64:
 
 ```sh
-deno task modules
-deno task import <module>
-deno task build <module>
-deno task test <module>
-deno task test <module> --deno
-deno task test <module> --node --bun
-deno task test:remote --ssh user@host <module>
+version=v0.0.0-alpha.15
+archive="vjs-${version}-linux-amd64.tar.gz"
+base="https://github.com/neotales/vaeljs/releases/download/${version}"
+curl --fail --location --show-error "${base}/${archive}" -o "$archive"
+curl --fail --location --show-error "${base}/SHA256SUMS.txt" -o SHA256SUMS.txt
+grep "  ${archive}$" SHA256SUMS.txt | sha256sum --check --strict
+tar -xzf "$archive"
 ```
 
-`modules` lists the upstream packages and their import state. `import` imports one package from
-`~/foss/js/os` at a time; set `OS_MODULES` to use another source directory. The JSR package keeps
-only its Deno implementation and documents that Deno-only scope. The npm package keeps its
-runtime-specific `src/*.ts` files, compiles them to `esm/` and `types/` with TypeScript, generates
-its export map from the upstream manifest, and uses optional `koffi` for Node versions without
-native FFI.
-
-The package split avoids dnt. FFI requires static `node:ffi` and `bun:ffi` imports for IntelliSense,
-but dnt cannot reliably transform or resolve those runtime-only specifiers. Deno users should use
-the JSR package for Deno-only APIs, or `npm:@neotales/<module>` when they need the cross-runtime npm
-package. Node uses native FFI when available and otherwise falls back to optional `koffi`; Bun and
-the npm package running under Deno use their native FFI APIs.
-
-`test:remote` archives the local repository (excluding dependencies, artifacts, and Git metadata),
-replaces `~/work/os` on the SSH target, and runs the selected modules through `mise`. Omit module
-arguments to test every imported module. A remote test failure makes the local task fail.
-
-## Quality
+Put the extracted `vjs` executable on `PATH`, then run the repository checks:
 
 ```sh
-pnpm install
-deno task lint
-deno task fmt:check
-deno task check
-deno task pack <module>
-deno task release:prepare <tag>
-deno task publish:bootstrap <module>
+vjs --version
+bun run check:packages
+bun run check:ende
+bun run sync:packages # repair package identity metadata, if needed
+bun run sync:ende     # regenerate Ende manifests from Deno manifests
 ```
 
-The engineering tasks use Deno, TypeScript, `oxlint`, `deno fmt` (100-column width), and `pnpm`. npm
-`esm/` and `types/` output is generated and must not be edited directly.
+For library use, install `@neotales/is-elevated` from JSR or npm and import its `isElevated`
+function. The platform-specific storage packages are listed in the package READMEs; they require
+their native OS dependencies and are not substitutes for a portable mock.
 
-## Releases
+## Tests
 
-Release tags use `vYYYY.MM.DD-rN`, with optional `-nightly.rN` and `-beta.rN` prerelease forms.
-`deno task release:prepare <tag>` runs the quality gate, selects packages whose JSR version changed
-since the prior release tag, and writes npm tarballs plus release metadata to `artifacts/<tag>/`.
+```sh
+bun run test -- os/is-elevated
+bun run test:node -- os/is-elevated
+bun run test:deno -- os/is-elevated
+```
 
-The first npm publication must be token-based because npm trusted publishing is configured on an
-existing package. Run `NODE_AUTH_TOKEN=... deno task publish:bootstrap <module>` once after
-reviewing its tarball. Then configure npm trusted publishing for `release.yml`, the `release`
-environment, and this repository; later tag releases publish npm packages with GitHub OIDC and
-`--provenance`. JSR publication uses GitHub Actions OIDC (`id-token: write`) via `deno publish`,
-as recommended by jsr.io, so no JSR token is required.
+Only run tests which are safe on the current host. In particular, tests involving real credential stores or registry writes must not run as part of a portable check.
 
-## License
+## Provenance
 
-[MIT](./LICENSE.md)
-
-[jsr-is-elevated]: ./jsr/is-elevated/README.md
-[npm-is-elevated]: ./npm/is-elevated/README.md
-[jsr-win-registry]: ./jsr/win-registry/README.md
-[npm-win-registry]: ./npm/win-registry/README.md
-[jsr-win-cred]: ./jsr/win-cred/README.md
-[npm-win-cred]: ./npm/win-cred/README.md
-[jsr-darwin-keychain]: ./jsr/darwin-keychain/README.md
-[npm-darwin-keychain]: ./npm/darwin-keychain/README.md
-[jsr-linux-libsecret]: ./jsr/linux-libsecret/README.md
-[npm-linux-libsecret]: ./npm/linux-libsecret/README.md
+Package source history is preserved from the `os/` subtree of `neotales/js-lib`. Shared private test harness material is vendored from that repository and remains unpublished.

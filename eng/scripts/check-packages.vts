@@ -1,0 +1,86 @@
+// Check or repair package identity metadata for the five public OS packages.
+// Invoke with OS_PACKAGES_MODE=check|sync; VJS does not reliably forward args.
+import { readTextFileSync, readdirSync, writeTextFileSync } from "vael:fs";
+import { join } from "vael:path";
+import { get } from "vael:env";
+
+const root = join(import.meta.dirname, "../..");
+const mode = get("OS_PACKAGES_MODE") ?? "check";
+if (mode !== "check" && mode !== "sync") {
+  throw new Error("OS_PACKAGES_MODE must be check or sync");
+}
+
+const publicPackages = [
+  "darwin-keychain",
+  "is-elevated",
+  "linux-libsecret",
+  "win-cred",
+  "win-registry",
+];
+const repositoryUrl = "git+https://github.com/neotales/js-os.git";
+const failures: string[] = [];
+const pendingWrites = new Map<string, string>();
+
+assertDirectories(join(root, "os/jsr"), [...publicPackages, "assert", "test"], "os/jsr");
+assertDirectories(join(root, "os/npm"), publicPackages, "os/npm");
+for (const name of publicPackages) {
+  const sourcePath = join(root, `os/jsr/${name}/deno.json`);
+  const twinPath = join(root, `os/npm/${name}/package.json`);
+  const source = JSON.parse(readTextFileSync(sourcePath)) as Record<string, unknown>;
+  const twin = JSON.parse(readTextFileSync(twinPath)) as Record<string, unknown>;
+  const version = source.version;
+  if (typeof version !== "string") failures.push(`${name}: source version is missing`);
+
+  update(source, sourcePath, "name", `@neotales/${name}`, `${name} source`);
+  update(source, sourcePath, "repository", {
+    type: "git",
+    url: repositoryUrl,
+    directory: `os/jsr/${name}`,
+  }, `${name} source`);
+  update(twin, twinPath, "name", `@neotales/${name}`, `${name} npm twin`);
+  if (typeof version === "string") update(twin, twinPath, "version", version, `${name} npm twin`);
+  update(twin, twinPath, "repository", {
+    type: "git",
+    url: repositoryUrl,
+    directory: `os/npm/${name}`,
+  }, `${name} npm twin`);
+}
+
+if (failures.length) throw new Error(failures.join("\n"));
+console.log(
+  mode === "sync"
+    ? `OS package metadata synchronized (${pendingWrites.size} manifests written)`
+    : "OS package metadata is consistent",
+);
+
+function update(
+  manifest: Record<string, unknown>,
+  path: string,
+  key: string,
+  expected: unknown,
+  label: string,
+): void {
+  if (JSON.stringify(manifest[key]) === JSON.stringify(expected)) return;
+  if (mode === "check") {
+    failures.push(`${label}: ${key} does not match expected metadata`);
+    return;
+  }
+  manifest[key] = expected;
+  pendingWrites.set(path, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+function assertDirectories(path: string, expected: string[], label: string): void {
+  const actual = [...readdirSync(path)]
+    .filter((entry) => entry.isDirectory)
+    .map((entry) => entry.name)
+    .sort();
+  const wanted = [...expected].sort();
+  if (JSON.stringify(actual) !== JSON.stringify(wanted)) {
+    failures.push(`${label}: expected exactly ${wanted.join(", ")}, got ${actual.join(", ")}`);
+  }
+}
+
+// Flush only after every package has been read and validated.
+if (mode === "sync" && !failures.length && pendingWrites.size) {
+  for (const [path, contents] of pendingWrites) writeTextFileSync(path, contents);
+}

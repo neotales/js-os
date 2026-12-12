@@ -1,5 +1,3 @@
 packages:
-  - "npm/*"
-allowBuilds:
-  koffi: true
+  - "os/npm/*"
 publishBranch: dev

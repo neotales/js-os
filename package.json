@@ -1,30 +1,32 @@
 {
-  "name": "@neotales/js-os-workspace",
+  "name": "@neotales/js-os",
   "private": true,
-  "workspaces": [
-    "npm/*"
-  ],
+  "packageManager": "pnpm@12.18.0",
+  "type": "module",
+  "description": "Portable JavaScript libraries for Neotales",
   "scripts": {
-    "import": "deno task import",
-    "modules": "deno task modules",
-    "build": "deno task build",
-    "test": "deno task test",
-    "lint": "deno task lint",
-    "fmt": "deno task fmt",
-    "fmt:check": "deno task fmt:check",
-    "audit": "deno task audit",
-    "check": "deno task check",
-    "pack": "deno task pack",
-    "release:prepare": "deno task release:prepare",
-    "publish:bootstrap": "deno task publish:bootstrap"
+    "test": "bun eng/scripts/test-lane.ts bun",
+    "test:async": "bun eng/scripts/test-lane.ts async",
+    "test:node": "bun eng/scripts/test-lane.ts node",
+    "test:deno": "bun eng/scripts/test-lane.ts deno",
+    "test:ende": "bun eng/scripts/test-lane.ts ende",
+    "test:workerd": "bun eng/scripts/test-lane.ts workerd",
+    "test:quickjs": "bun eng/scripts/test-lane.ts quickjs",
+    "test:txiki": "bun eng/scripts/test-lane.ts txiki",
+    "test:clearscript": "bun eng/scripts/test-lane.ts clearscript",
+    "test:jerry": "bun eng/scripts/test-lane.ts jerry",
+    "test:chromium": "bun eng/scripts/test-lane.ts chromium",
+    "test:firefox": "bun eng/scripts/test-lane.ts firefox",
+    "test:webkit": "bun eng/scripts/test-lane.ts webkit",
+    "sync:ende": "vjs eng/scripts/sync-ende.vts",
+    "check:ende": "vjs SYNC_ENDE_MODE=check eng/scripts/sync-ende.vts",
+    "sync:packages": "vjs OS_PACKAGES_MODE=sync eng/scripts/check-packages.vts",
+    "check:packages": "vjs OS_PACKAGES_MODE=check eng/scripts/check-packages.vts",
+    "transpile": "deno run -A --no-lock --node-modules-dir=auto eng/scripts/transpile.ts",
+    "test:harness": "bun eng/scripts/test-runner.test.ts",
+    "test:types": "deno check --no-lock os/jsr/test/typecheck.ts"
   },
   "devDependencies": {
-    "@types/node": "^25.9.3",
-    "oxlint": "^1.46.0"
-  },
-  "engines": {
-    "node": ">=22",
-    "pnpm": ">=11"
-  },
-  "packageManager": "pnpm@11.21.0"
+    "playwright": "1.65.0"
+  }
 }

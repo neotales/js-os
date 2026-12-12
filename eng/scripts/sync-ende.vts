@@ -1,0 +1,70 @@
+// Copy Deno manifests to Ende manifests. Set SYNC_ENDE_MODE=check to verify only.
+import {
+  isNotFoundError,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "vael:fs";
+import { join, relative } from "vael:path";
+import { get } from "vael:env";
+
+const root = join(import.meta.dirname, "../..");
+const check = (get("SYNC_ENDE_MODE") ?? "sync") === "check";
+const skip = new Set([".git", ".build", "node_modules", "dist"]);
+const failures: string[] = [];
+let wrote = 0;
+
+for (const dir of directories(root)) {
+  for (const [sourceName, destName] of [["deno.json", "ende.json"], ["deno.jsonc", "ende.jsonc"]]) {
+    const source = join(dir, sourceName);
+    const dest = join(dir, destName);
+    const sourceStat = stat(source);
+    const destStat = stat(dest);
+    if (!sourceStat?.isFile) {
+      if (destStat) {
+        if (check) failures.push(`${rel(dest)} has no ${sourceName}`);
+        else rmSync(dest);
+      }
+      continue;
+    }
+    const bytes = readFileSync(source);
+    if (destStat?.isFile && !destStat.isSymlink && same(dest, bytes)) continue;
+    if (check) {
+      failures.push(`${rel(dest)} is not a copy of ${sourceName}`);
+      continue;
+    }
+    if (destStat) rmSync(dest);
+    writeFileSync(dest, bytes);
+    wrote++;
+    console.log(rel(dest));
+  }
+}
+if (failures.length) throw new Error(failures.join("\n"));
+console.log(check ? "ende.json matches deno.json" : `synced ende.json (${wrote} written)`);
+
+function directories(dir: string): string[] {
+  const found = [dir];
+  for (const entry of readdirSync(dir)) {
+    if (!skip.has(entry.name) && !entry.isSymlink && entry.isDirectory) {
+      found.push(...directories(join(dir, entry.name)));
+    }
+  }
+  return found;
+}
+function stat(path: string) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (isNotFoundError(error)) return null;
+    throw error;
+  }
+}
+function same(path: string, bytes: Uint8Array): boolean {
+  const current = readFileSync(path);
+  return current.length === bytes.length && current.every((byte, index) => byte === bytes[index]);
+}
+function rel(path: string): string {
+  return relative(root, path).replaceAll("\\", "/");
+}
