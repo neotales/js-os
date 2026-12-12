@@ -20,6 +20,12 @@ function vaelBuiltIn(specifier: string): unknown {
     : undefined;
 }
 
+function processHost(): { getBuiltinModule?: (specifier: string) => unknown } | undefined {
+  return "process" in globalThis
+    ? globalThis.process as unknown as { getBuiltinModule?: (specifier: string) => unknown }
+    : undefined;
+}
+
 function evalUnixElevation(cache = true): boolean {
   if (cache && elevated !== undefined)
     return elevated;
@@ -66,7 +72,12 @@ let isSupported = "process" in globalThis || "Deno" in globalThis || "Bun" in gl
 
 // #region is-elevated-runtime-backend
 if (typeof (globalThis as VaelHost).Vael?.getBuiltInModule === "function") {
-  const nativeMethod = vaelElevationMethod((specifier) => vaelBuiltIn(specifier));
+  const nativeMethod = vaelElevationMethod(
+    typeof (globalThis as VaelHost).Vael?.getBuiltInModule === "function"
+      ? (specifier) => vaelBuiltIn(specifier)
+      : undefined,
+    processHost(),
+  );
   if (nativeMethod !== undefined) {
     impl = (cache = true) => {
       if (cache && elevated !== undefined)

@@ -39,6 +39,61 @@ test("Vael elevation falls back to an available Unix effective UID method", () =
   equal(requested.join(","), "vael:os/user,vael:os,node:process");
 });
 
+test("Vael node:process wins over the global process accessor", () => {
+  const requested: string[] = [];
+  const processHost = { getBuiltinModule() { throw new Error("must not fall back"); } };
+  const method = vaelElevationMethod(
+    lookup({
+      "vael:os/user": undefined,
+      "vael:os": { platform: "linux" },
+      "node:process": { geteuid: () => 0 },
+    }, requested),
+    processHost,
+  );
+  equal(method?.(), true);
+  equal(requested.join(","), "vael:os/user,vael:os,node:process");
+});
+
+test("missing Vael node:process falls back through the global process receiver", () => {
+  const requested: string[] = [];
+  const proc = {
+    called: "",
+    uid: 0,
+    getBuiltinModule(specifier: string) {
+      this.called = specifier;
+      return { uid: this.uid, geteuid() { return this.uid; } };
+    },
+  };
+  const method = vaelElevationMethod(lookup({
+    "vael:os/user": undefined,
+    "vael:os": { platform: "linux" },
+    "node:process": undefined,
+  }, requested), proc);
+  equal(method?.(), true);
+  equal(proc.called, "node:process");
+  equal(requested.includes("node:process"), true);
+});
+
+test("throwing Vael node lookup does not fall back to process", () => {
+  let processCalls = 0;
+  const failure = new Error("denied");
+  throws(() => vaelElevationMethod((specifier) => {
+    if (specifier === "vael:os/user") return undefined;
+    if (specifier === "vael:os") return { platform: "linux" };
+    throw failure;
+  }, { getBuiltinModule() { processCalls++; return { geteuid: () => 0 }; } }), Error);
+  equal(processCalls, 0);
+});
+
+test("unknown Vael platform does not use effective UID fallbacks", () => {
+  let processCalls = 0;
+  equal(vaelElevationMethod(lookup({
+    "vael:os/user": undefined,
+    "vael:os": { platform: "unknown" },
+  }, []), { getBuiltinModule() { processCalls++; return { geteuid: () => 0 }; } }), undefined);
+  equal(processCalls, 0);
+});
+
 test("Vael-only native method works without process module", () => {
   const method = vaelElevationMethod(lookup({
     "vael:os/user": { isElevated: () => false },
