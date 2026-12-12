@@ -17,7 +17,7 @@ const lane = Bun.argv[2] ?? "";
 const buildRoot = join(root, ".build", lane || "unknown");
 const selection = Bun.argv.slice(3).filter((arg) => arg !== "--");
 const runAsyncTests = lane === "async" || process.env.PLAB_ASYNC_TESTS === "1";
-const lanes = ["bun", "async", "node", "deno", "ende", "workerd", "quickjs", "txiki", "clearscript", "jerry", "chromium", "firefox", "webkit"];
+const lanes = ["bun", "async", "node", "deno", "ende", "workerd", "quickjs", "txiki", "clearscript", "jerry", "chromium", "firefox", "webkit", "vaeljs", "vaeljs-native"];
 
 if (!lanes.includes(lane)) {
   console.error(`usage: bun eng/scripts/test-lane.ts <${lanes.join("|")}>`);
@@ -32,6 +32,7 @@ for (const suite of suites) {
     if (lane === "bun" || lane === "async") await runBun(suite.entry);
     else if (lane === "deno") await spawn("deno", jsRuntimeArgs(suite.entry));
     else if (lane === "ende") await spawn("ende", jsRuntimeArgs(suite.entry));
+    else if (lane === "vaeljs" || lane === "vaeljs-native") await runVaeljs(suite.entry);
     else if (lane === "node") await spawn("node", [await bundle(suite.entry)]);
     else if (lane === "quickjs") {
       const argsProbe = process.env.QUICKJS_PROCESS_ARGS_PROBE === "1" &&
@@ -66,6 +67,24 @@ for (const suite of suites) {
     failures++;
     console.error(`suite ${suite.label} failed: ${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+async function runVaeljs(entry: string): Promise<void> {
+  const workspace = loadWorkspace(root);
+  const files = collectLocalGraph(entry, workspace);
+  const outRoot = join(buildRoot, "rewritten");
+  for (const file of files) {
+    const source = rewriteImports(readFileSync(file, "utf8"), file, workspace, "ts");
+    const dest = join(outRoot, relative(root, file));
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, source);
+  }
+  const bin = Bun.which("vjs");
+  if (bin === null) throw new Error("vjs is not on PATH");
+  const flags = lane === "vaeljs"
+    ? ["--no-config", "--no-allow-remote", "--no-npm", "--node-globals"]
+    : ["--no-config", "--no-allow-remote", "--no-npm", "--no-node-compat", "--no-node-globals"];
+  await spawn(bin, [...flags, join(outRoot, relative(root, entry))]);
 }
 if (failures) throw new Error(`${failures} suite(s) failed`);
 

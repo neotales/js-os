@@ -45,6 +45,21 @@ bun run test:deno -- os/is-elevated
 
 Only run tests which are safe on the current host. In particular, tests involving real credential stores or registry writes must not run as part of a portable check.
 
+`bun run test:vaeljs` runs the same generated suites under VaelJS alpha.15 with
+Node compatibility and Node globals enabled; `test:vaeljs-native` disables both.
+The launcher rewrites workspace imports to local relative paths before execution.
+These runs exercise actual host runtime behavior, not a mock. A test skipped by
+its platform/capability guard is reported by the suite as skipped; a missing
+runtime is a lane failure, not a pass. Native mode does not promise Node APIs:
+the OS adapters' unsupported-platform behavior is tested where their own tests
+cover it. No credential-store or registry mutation tests should be enabled.
+
+`bun run test:matrix` attempts the legacy Bun, async, Node, Deno, Ende, workerd,
+QuickJS-ng, txiki.js, ClearScript, JerryScript and browser lanes, followed by
+both VaelJS configurations. Each lane has its own launcher timeout; unavailable
+tools remain failures and the matrix exits non-zero rather than treating them
+as passed.
+
 ## Provenance
 
 Package source history is preserved from the `os/` subtree of `neotales/js-lib`. Shared private test harness material is vendored from that repository and remains unpublished.

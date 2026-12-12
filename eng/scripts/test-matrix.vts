@@ -1,0 +1,18 @@
+import { spawn } from "node:child_process";
+
+const lanes = [
+  "test", "test:async", "test:node", "test:deno", "test:ende", "test:workerd",
+  "test:quickjs", "test:txiki", "test:clearscript", "test:jerry",
+  "test:chromium", "test:firefox", "test:webkit", "test:vaeljs", "test:vaeljs-native",
+];
+let failed = false;
+for (const lane of lanes) {
+  const child = spawn("bun", ["run", lane], { stdio: "inherit" });
+  const code = await new Promise<number>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", (value) => resolve(value ?? 1));
+  });
+  console.log(`${lane}: ${code === 0 ? "passed" : "failed/unavailable (see lane output)"}`);
+  if (code !== 0) failed = true;
+}
+if (failed) throw new Error("one or more runtime matrix lanes failed or were unavailable");
