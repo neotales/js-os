@@ -85,17 +85,23 @@ async function runVaeljsModeProbe(bin: string, flags: string[]): Promise<void> {
   if (lane === "vaeljs") {
     writeFileSync(probe, `import { strict as assert } from "node:assert";\nimport { get } from "vael:env";\nif (typeof process !== "object" || typeof Buffer !== "function") throw new Error("Node globals missing");\nassert.equal(typeof get, "function");\n`);
     await spawn(bin, [...flags, probe]);
+    writeFileSync(probe, `if (typeof process !== "undefined") throw new Error("Node globals leaked into native mode");`);
+    await expectVaeljsFailure(bin, ["--no-config", "--no-allow-remote", "--no-npm", "--node-globals"], probe, "Node globals leaked");
     return;
   }
   writeFileSync(probe, `import { get } from "vael:env";\nif (typeof process !== "undefined" || typeof Buffer !== "undefined") throw new Error("Node globals leaked");\nif (typeof get !== "function") throw new Error("vael:env missing");\n`);
   await spawn(bin, [...flags, probe]);
+  writeFileSync(probe, `if (typeof process !== "undefined") throw new Error("Node globals leaked into native mode");`);
+  await expectVaeljsFailure(bin, ["--no-config", "--no-allow-remote", "--no-npm", "--node-globals"], probe, "Node globals leaked");
   writeFileSync(probe, `import "node:assert";\nthrow new Error("node:* import unexpectedly loaded");\n`);
+  await expectVaeljsFailure(bin, flags, probe, "Node.js built-in modules are disabled");
+}
+
+async function expectVaeljsFailure(bin: string, flags: string[], probe: string, diagnostic: string): Promise<void> {
   const child = Bun.spawn([bin, ...flags, probe], { cwd: root, stdout: "pipe", stderr: "pipe" });
   const code = await exited(child, 60_000);
   const stderr = await new Response(child.stderr).text();
-  if (code === 0 || !/node:|compat|disabled|unsupported/i.test(stderr)) {
-    throw new Error(`native VaelJS did not specifically reject node:* (exit ${code}): ${stderr}`);
-  }
+  if (code === 0 || !stderr.includes(diagnostic)) throw new Error(`VaelJS negative control did not fail as expected (${diagnostic}, exit ${code}): ${stderr}`);
 }
 if (failures) throw new Error(`${failures} suite(s) failed`);
 
