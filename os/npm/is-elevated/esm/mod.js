@@ -4,6 +4,7 @@
  * @module @neotales/is-elevated
  */
 import "./_dnt.polyfills.js";
+import { vaelElevationMethod } from "./vael_runtime.js";
 let elevated;
 function vaelBuiltIn(specifier) {
     const getBuiltInModule = globalThis.Vael?.getBuiltInModule;
@@ -11,23 +12,9 @@ function vaelBuiltIn(specifier) {
         ? getBuiltInModule.call(globalThis.Vael, specifier)
         : undefined;
 }
-function vaelElevation() {
-    if (typeof globalThis.Vael?.getBuiltInModule !== "function")
-        return undefined;
-    const nativeOsUser = vaelBuiltIn("vael:os/user");
-    if (typeof nativeOsUser?.isElevated !== "function")
-        return undefined;
-    // Keep the native module as receiver; Vael methods may depend on `this`.
-    return nativeOsUser.isElevated.call(nativeOsUser);
-}
 function evalUnixElevation(cache = true) {
     if (cache && elevated !== undefined)
         return elevated;
-    const nativeElevation = vaelElevation();
-    if (nativeElevation !== undefined) {
-        elevated = nativeElevation;
-        return nativeElevation;
-    }
     let uid = null;
     if ("process" in globalThis && process.geteuid)
         uid = process.geteuid();
@@ -60,10 +47,15 @@ function windows() {
 let impl = evalUnixElevation;
 let isSupported = "process" in globalThis || "Deno" in globalThis || "Bun" in globalThis || "tjs" in globalThis;
 // #region is-elevated-runtime-backend
-if (isSupported && typeof globalThis.Vael?.getBuiltInModule === "function") {
-    const nativeOsUser = vaelBuiltIn("vael:os/user");
-    if (typeof nativeOsUser?.isElevated === "function") {
-        impl = () => nativeOsUser.isElevated.call(nativeOsUser);
+if (typeof globalThis.Vael?.getBuiltInModule === "function") {
+    const nativeMethod = vaelElevationMethod((specifier) => vaelBuiltIn(specifier));
+    if (nativeMethod !== undefined) {
+        impl = (cache = true) => {
+            if (cache && elevated !== undefined)
+                return elevated;
+            elevated = nativeMethod();
+            return elevated;
+        };
         isSupported = true;
     }
     else {

@@ -4,6 +4,8 @@
  * @module @neotales/is-elevated
  */
 
+import { vaelElevationMethod } from "./vael_runtime.ts";
+
 type ElevationEvaluator = (cache?: boolean) => boolean;
 let elevated: boolean | undefined;
 
@@ -18,25 +20,9 @@ function vaelBuiltIn(specifier: string): unknown {
     : undefined;
 }
 
-function vaelElevation(): boolean | undefined {
-  if (typeof (globalThis as VaelHost).Vael?.getBuiltInModule !== "function")
-    return undefined;
-  const nativeOsUser = vaelBuiltIn("vael:os/user") as { isElevated?: () => boolean } | undefined;
-  if (typeof nativeOsUser?.isElevated !== "function")
-    return undefined;
-  // Keep the native module as receiver; Vael methods may depend on `this`.
-  return nativeOsUser.isElevated.call(nativeOsUser);
-}
-
 function evalUnixElevation(cache = true): boolean {
   if (cache && elevated !== undefined)
     return elevated;
-
-  const nativeElevation = vaelElevation();
-  if (nativeElevation !== undefined) {
-    elevated = nativeElevation;
-    return nativeElevation;
-  }
 
   let uid: number | null = null;
   if ("process" in globalThis && process.geteuid)
@@ -79,10 +65,15 @@ let impl: ElevationEvaluator = evalUnixElevation;
 let isSupported = "process" in globalThis || "Deno" in globalThis || "Bun" in globalThis || "tjs" in globalThis;
 
 // #region is-elevated-runtime-backend
-if (isSupported && typeof (globalThis as VaelHost).Vael?.getBuiltInModule === "function") {
-  const nativeOsUser = vaelBuiltIn("vael:os/user") as { isElevated?: () => boolean } | undefined;
-  if (typeof nativeOsUser?.isElevated === "function") {
-    impl = () => nativeOsUser.isElevated!.call(nativeOsUser);
+if (typeof (globalThis as VaelHost).Vael?.getBuiltInModule === "function") {
+  const nativeMethod = vaelElevationMethod((specifier) => vaelBuiltIn(specifier));
+  if (nativeMethod !== undefined) {
+    impl = (cache = true) => {
+      if (cache && elevated !== undefined)
+        return elevated;
+      elevated = nativeMethod();
+      return elevated;
+    };
     isSupported = true;
   } else {
     isSupported = false;

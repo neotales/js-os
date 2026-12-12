@@ -86,12 +86,12 @@ F = failed; U = unavailable):
 | win-cred | P | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
 | win-registry | P | P | P | P | P | P | P | P | P | P | P | P | U | F | P |
 
-Aggregate: 68 passed with skips, 5 unavailable, 2 failed. All five unavailable
-results are WebKit for the missing host libraries. The only failed results are
-VaelJS compatibility for linux-libsecret (34 passed, 1 failed, 4 skipped) and
-win-registry (43 passed, 1 failed, 4 skipped); their specific diagnostics are
-described below. Per-package/per-lane pass and skip counts and full output are
-in `.build/test-matrix.json`.
+Aggregate (latest run): 69 passed with skips, 5 unavailable, 1 failed. All five
+unavailable results are WebKit for missing host libraries. The remaining
+failure is VaelJS compatibility for win-registry (43 passed, 1 failed, 4
+skipped); the independent UTF-16 fixture mismatch is described below.
+Per-package/per-lane pass and skip counts and full output are in
+`.build/test-matrix.json`.
 
 `U` for WebKit is specifically `not run webkit: host browser libraries are
 missing`; Playwright reports missing `libicu74` and `libxml2`. The lane exits
@@ -109,11 +109,11 @@ the cached Playwright build but could not launch without the host libraries.
 The runtime lanes are real runtimes, not mocks. Their test contents are mixed:
 the binding/lifecycle tests use safe fake native calls; platform-specific
 availability probes use the real host; and actual credential-store/keyring
-mutations and registry writes are intentionally disabled. The listed VaelJS
-failures are actual runtime mismatches, not mock failures or unavailable
-capabilities: compatibility-mode libsecret fallback reaches unsupported
-`createRequire()` behavior, and registry UTF-16 decoding differs for the
-“high surrogate plus odd byte” fixture.
+mutations and registry writes are intentionally disabled. The remaining
+VaelJS failure is an actual runtime mismatch, not a mock failure or unavailable
+capability: registry UTF-16 decoding differs for the “high surrogate plus odd
+byte” fixture. Compatibility-mode libsecret now stays unavailable instead of
+entering the unsupported `createRequire()` shim.
 
 ## VaelJS results (alpha.15, Linux x86-64)
 

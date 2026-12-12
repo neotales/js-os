@@ -59,7 +59,10 @@ test("isElevated returns a boolean", (t) => {
 });
 
 test("isElevatedAvailable is false without a host", (t) => {
-  if ("process" in globalThis || "Deno" in globalThis || "Bun" in globalThis || "tjs" in globalThis) {
+  if (
+    "process" in globalThis || "Deno" in globalThis || "Bun" in globalThis || "tjs" in globalThis ||
+    typeof (globalThis as { Vael?: { getBuiltInModule?: unknown } }).Vael?.getBuiltInModule === "function"
+  ) {
     t.skip("this host can answer");
   }
   equal(isElevatedAvailable(), false);
