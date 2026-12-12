@@ -7,14 +7,11 @@ import { join } from "jsr:@os/path@1.1.2";
 
 const root = join(import.meta.dirname!, "../..");
 const modules = [
-  ["std", "chars"],
-  ["std", "slices"],
-  ["std", "strings"],
-  ["std", "args"],
-  ["std", "env"],
-  ["std", "dotenv"],
-  ["std", "path"],
-  ["std", "process"],
+  ["os", "darwin-keychain"],
+  ["os", "is-elevated"],
+  ["os", "linux-libsecret"],
+  ["os", "win-cred"],
+  ["os", "win-registry"],
 ] as const;
 
 for (const [area, name] of modules) {
@@ -61,7 +58,7 @@ async function transpile(area: string, name: string): Promise<void> {
         engines: { node: ">=22" },
         repository: {
           type: "git",
-          url: "git+https://github.com/neotales/js-std.git",
+          url: "git+https://github.com/neotales/js-os.git",
           directory: `${area}/npm/${name}`,
         },
         keywords: runtimeKeywords(name),

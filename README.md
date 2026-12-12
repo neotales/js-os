@@ -4,13 +4,43 @@ Standalone extraction of the operating-system libraries from `neotales/js-lib`. 
 
 The package names, package IDs, and versions are preserved from the source tree. The npm twins are generated output; edit the JSR package sources and regenerate them with `bun run transpile`.
 
+## Quickstart
+
+Install VaelJS from the official [VaelJS releases](https://github.com/neotales/vaeljs/releases).
+Choose the `vjs` archive matching your operating system and architecture, download the matching
+`SHA256SUMS.txt`, and verify the archive against that checksum file before extracting it. For
+example, on Linux x86-64:
+
+```sh
+version=v0.0.0-alpha.15
+archive="vjs-${version}-linux-amd64.tar.gz"
+base="https://github.com/neotales/vaeljs/releases/download/${version}"
+curl --fail --location --show-error "${base}/${archive}" -o "$archive"
+curl --fail --location --show-error "${base}/SHA256SUMS.txt" -o SHA256SUMS.txt
+grep "  ${archive}$" SHA256SUMS.txt | sha256sum --check --strict
+tar -xzf "$archive"
+```
+
+Put the extracted `vjs` executable on `PATH`, then run the repository checks:
+
+```sh
+vjs --version
+bun run check:packages
+bun run check:ende
+bun run sync:packages # repair package identity metadata, if needed
+bun run sync:ende     # regenerate Ende manifests from Deno manifests
+```
+
+For library use, install `@neotales/is-elevated` from JSR or npm and import its `isElevated`
+function. The platform-specific storage packages are listed in the package READMEs; they require
+their native OS dependencies and are not substitutes for a portable mock.
+
 ## Tests
 
 ```sh
 bun run test -- os/is-elevated
 bun run test:node -- os/is-elevated
 bun run test:deno -- os/is-elevated
-bun run sync:ende
 ```
 
 Only run tests which are safe on the current host. In particular, tests involving real credential stores or registry writes must not run as part of a portable check.

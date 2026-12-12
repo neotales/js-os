@@ -19,7 +19,9 @@
     "test:firefox": "bun eng/scripts/test-lane.ts firefox",
     "test:webkit": "bun eng/scripts/test-lane.ts webkit",
     "sync:ende": "vjs eng/scripts/sync-ende.vts",
-    "check:packages": "vjs eng/scripts/check-packages.vts",
+    "check:ende": "vjs SYNC_ENDE_MODE=check eng/scripts/sync-ende.vts",
+    "sync:packages": "vjs OS_PACKAGES_MODE=sync eng/scripts/check-packages.vts",
+    "check:packages": "vjs OS_PACKAGES_MODE=check eng/scripts/check-packages.vts",
     "transpile": "deno run -A --no-lock --node-modules-dir=auto eng/scripts/transpile.ts",
     "test:harness": "bun eng/scripts/test-runner.test.ts",
     "test:types": "deno check --no-lock os/jsr/test/typecheck.ts"
