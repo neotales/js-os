@@ -1,9 +1,9 @@
 // Generate an npm package from a JSR module with dnt. The JSR tree is the source.
-// Do not hand-edit os/npm or os/npm.
+// Do not hand-edit os/npm.
 
 import { emptyDir, build } from "jsr:@deno/dnt@0.44.0";
-import { walk } from "jsr:@os/fs@1.0.19/walk";
-import { join } from "jsr:@os/path@1.1.2";
+import { walk } from "jsr:@std/fs@1.0.19/walk";
+import { join } from "jsr:@std/path@1.1.2";
 
 const root = join(import.meta.dirname!, "../..");
 const modules = [
