@@ -85,7 +85,16 @@ export async function runBrowserSuite(lane: BrowserLane, dir: string, file: stri
   let browser: import("playwright").Browser | undefined;
   let failure: unknown;
   try {
-    browser = await type.launch({ headless: true, timeout });
+    try {
+      browser = await type.launch({ headless: true, timeout });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("Host system is missing dependencies to run browsers")) {
+        console.log(`not run ${lane}: host browser libraries are missing (Playwright requires libicu74 and libxml2 on this image)`);
+        throw new Error(`not run ${lane}`);
+      }
+      throw error;
+    }
     const page = await browser.newPage();
     const printLines = (lines: string[]): void => {
       if (lines.length) process.stdout.write(`${lines.join("\n")}\n`);

@@ -70,3 +70,18 @@ jobs:
 
       - name: Test VaelJS native profile
         run: bun run test:vaeljs-native -- os/is-elevated
+
+      - name: Verify focused VaelJS matrix reporting
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_LANES=vaeljs,vaeljs-native TEST_PACKAGES=is-elevated bun run test:matrix
+          vjs --no-config --no-allow-remote --no-npm --node-globals -e '
+            import { readTextFileSync } from "vael:fs";
+            const report = JSON.parse(readTextFileSync(".build/test-matrix.json"));
+            if (report.packages.join() !== "is-elevated") throw new Error("matrix package filter was not honored");
+            if (report.lanes.join() !== "vaeljs,vaeljs-native") throw new Error("matrix lane filter was not honored");
+            if (report.results.length !== 2 || report.results.some((item) => !["passed", "passed with skips"].includes(item.status))) {
+              throw new Error("focused VaelJS matrix did not report two passing results");
+            }
+          '

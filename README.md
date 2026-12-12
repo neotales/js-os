@@ -60,6 +60,61 @@ both VaelJS configurations. Each lane has its own launcher timeout; unavailable
 tools remain failures and the matrix exits non-zero rather than treating them
 as passed.
 
+The current matrix run covers every production package and all 15 lanes
+(75 package/lane results). `TEST_LANES` and `TEST_PACKAGES` accept comma-separated
+subsets, for example:
+
+```sh
+TEST_LANES=vaeljs,vaeljs-native TEST_PACKAGES=is-elevated bun run test:matrix
+```
+
+`TEST_TIMEOUT_MS` controls each package/lane child command (default 60000 ms).
+Every child must emit its normal suite completion marker; zero-test/all-skipped
+runs, missing markers, errors, timeouts and unavailable runtimes do not pass.
+The reporter prints a package-by-lane status table and writes captured child
+output, status, selected lanes/packages and timeout to
+`.build/test-matrix.json`. The JSON is local, ignored build output, not committed.
+
+Matrix results, Linux x86-64 (P = passed with capability/platform skips;
+F = failed; U = unavailable):
+
+| Package | Bun | Async | Node | Deno | Ende | QuickJS | workerd | txiki | ClearScript | JerryScript | Chromium | Firefox | WebKit | VaelJS compat | VaelJS native |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| darwin-keychain | P | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
+| is-elevated | P | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
+| linux-libsecret | P | P | P | P | P | P | P | P | P | P | P | P | U | F | P |
+| win-cred | P | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
+| win-registry | P | P | P | P | P | P | P | P | P | P | P | P | U | F | P |
+
+Aggregate: 68 passed with skips, 5 unavailable, 2 failed. All five unavailable
+results are WebKit for the missing host libraries. The only failed results are
+VaelJS compatibility for linux-libsecret (34 passed, 1 failed, 4 skipped) and
+win-registry (43 passed, 1 failed, 4 skipped); their specific diagnostics are
+described below. Per-package/per-lane pass and skip counts and full output are
+in `.build/test-matrix.json`.
+
+`U` for WebKit is specifically `not run webkit: host browser libraries are
+missing`; Playwright reports missing `libicu74` and `libxml2`. The lane exits
+nonzero and the matrix records it as unavailable, not a pass. Other lanes
+completed through their actual runtime; workerd, browser, and ClearScript suite
+completion markers and counts are included in the JSON.
+
+The runtimes used were Bun 1.4.5, Node 26.15.0, Deno 2.9.9, Ende 2026.11.06,
+QuickJS-ng 0.18.0, workerd 1.20261109.1, txiki.js v26.11.0, Playwright 1.65.0
+(system Chromium 159.0.8154.58; Playwright Firefox 159.0, build 1572;
+WebKit build 2388), JerryScript 3.0.0,
+ClearScript 7.5.0 on .NET SDK 11.0.100, and VaelJS 0.0.0-alpha.15. WebKit used
+the cached Playwright build but could not launch without the host libraries.
+
+The runtime lanes are real runtimes, not mocks. Their test contents are mixed:
+the binding/lifecycle tests use safe fake native calls; platform-specific
+availability probes use the real host; and actual credential-store/keyring
+mutations and registry writes are intentionally disabled. The listed VaelJS
+failures are actual runtime mismatches, not mock failures or unavailable
+capabilities: compatibility-mode libsecret fallback reaches unsupported
+`createRequire()` behavior, and registry UTF-16 decoding differs for the
+“high surrogate plus odd byte” fixture.
+
 ## VaelJS results (alpha.15, Linux x86-64)
 
 The lanes execute transpiled local graphs from `transpileModules`, which rewrites
