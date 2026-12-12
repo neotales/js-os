@@ -17,6 +17,7 @@ const lane = Bun.argv[2] ?? "";
 const buildRoot = join(root, ".build", lane || "unknown");
 const selection = Bun.argv.slice(3).filter((arg) => arg !== "--");
 const runAsyncTests = lane === "async" || process.env.PLAB_ASYNC_TESTS === "1";
+const workerdPort = Number(process.env.PLAB_WORKERD_PORT ?? "19082");
 const lanes = ["bun", "async", "node", "deno", "ende", "workerd", "quickjs", "txiki", "clearscript", "jerry", "chromium", "firefox", "webkit", "vaeljs", "vaeljs-native"];
 
 if (!lanes.includes(lane)) {
@@ -70,21 +71,31 @@ for (const suite of suites) {
 }
 
 async function runVaeljs(entry: string): Promise<void> {
-  const workspace = loadWorkspace(root);
-  const files = collectLocalGraph(entry, workspace);
-  const outRoot = join(buildRoot, "rewritten");
-  for (const file of files) {
-    const source = rewriteImports(readFileSync(file, "utf8"), file, workspace, "ts");
-    const dest = join(outRoot, relative(root, file));
-    mkdirSync(dirname(dest), { recursive: true });
-    writeFileSync(dest, source);
-  }
   const bin = Bun.which("vjs");
   if (bin === null) throw new Error("vjs is not on PATH");
   const flags = lane === "vaeljs"
     ? ["--no-config", "--no-allow-remote", "--no-npm", "--node-globals"]
     : ["--no-config", "--no-allow-remote", "--no-npm", "--no-node-compat", "--no-node-globals"];
-  await spawn(bin, [...flags, join(outRoot, relative(root, entry))]);
+  await runVaeljsModeProbe(bin, flags);
+  await spawn(bin, [...flags, transpileModules(entry)]);
+}
+
+async function runVaeljsModeProbe(bin: string, flags: string[]): Promise<void> {
+  const probe = join(buildRoot, "vaeljs-mode-probe.ts");
+  if (lane === "vaeljs") {
+    writeFileSync(probe, `import { strict as assert } from "node:assert";\nimport { get } from "vael:env";\nif (typeof process !== "object" || typeof Buffer !== "function") throw new Error("Node globals missing");\nassert.equal(typeof get, "function");\n`);
+    await spawn(bin, [...flags, probe]);
+    return;
+  }
+  writeFileSync(probe, `import { get } from "vael:env";\nif (typeof process !== "undefined" || typeof Buffer !== "undefined") throw new Error("Node globals leaked");\nif (typeof get !== "function") throw new Error("vael:env missing");\n`);
+  await spawn(bin, [...flags, probe]);
+  writeFileSync(probe, `import "node:assert";\nthrow new Error("node:* import unexpectedly loaded");\n`);
+  const child = Bun.spawn([bin, ...flags, probe], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const code = await exited(child, 60_000);
+  const stderr = await new Response(child.stderr).text();
+  if (code === 0 || !/node:|compat|disabled|unsupported/i.test(stderr)) {
+    throw new Error(`native VaelJS did not specifically reject node:* (exit ${code}): ${stderr}`);
+  }
 }
 if (failures) throw new Error(`${failures} suite(s) failed`);
 
@@ -618,7 +629,7 @@ async function runWorkerd(file: string): Promise<void> {
     stderr: "inherit",
   });
   try {
-    const response = await waitFor("http://127.0.0.1:8791/", 15_000);
+    const response = await waitFor(`http://127.0.0.1:${workerdPort}/`, 15_000);
     const body = await response.text();
     if (!response.ok) throw new Error(`workerd status ${response.status}: ${body}`);
     const probe = JSON.parse(body);
@@ -723,7 +734,7 @@ const config :Workerd.Config = (
   services = [(name = "main", worker = .worker)],
   sockets = [(
     name = "http",
-    address = "127.0.0.1:8791",
+    address = "127.0.0.1:${workerdPort}",
     http = (),
     service = "main"
   )],

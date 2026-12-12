@@ -64,3 +64,9 @@ jobs:
 
       - name: Test is-elevated with Deno
         run: bun run test:deno -- os/is-elevated
+
+      - name: Test VaelJS compatibility profile
+        run: bun run test:vaeljs -- os/is-elevated
+
+      - name: Test VaelJS native profile
+        run: bun run test:vaeljs-native -- os/is-elevated

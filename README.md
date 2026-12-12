@@ -60,6 +60,26 @@ both VaelJS configurations. Each lane has its own launcher timeout; unavailable
 tools remain failures and the matrix exits non-zero rather than treating them
 as passed.
 
+## VaelJS results (alpha.15, Linux x86-64)
+
+The lanes execute transpiled local graphs from `transpileModules`, which rewrites
+workspace specifiers to local `.js` siblings and erases TS-only syntax. This is
+the actual VaelJS runtime, not a polyfilled substitute. Both profiles pass
+`vael:env` loading; compatibility mode additionally verifies `node:assert` and
+the `process`/`Buffer` globals. Native mode verifies those globals are absent
+and that a `node:assert` import fails specifically because node compatibility
+is disabled.
+
+Full-suite run: compatibility mode produced 109 passed, 16 skipped, and 2
+failures; native mode produced 90 passed, 37 skipped, and 0 failures. The
+compatibility failures are not suppressed: the libsecret unsupported-root
+fallback hits VaelJS's unsupported `createRequire()` for user scripts, and the
+registry independent UTF-16 fixture differs on “high surrogate plus odd byte”.
+These are real behavior mismatches, not unavailable host capabilities. Some
+other tests intentionally skip on this Linux host or when a capability (for
+example, forced GC) is absent; those skips do not establish native support.
+Neither suite accesses credential stores or writes the registry.
+
 ## Provenance
 
 Package source history is preserved from the `os/` subtree of `neotales/js-lib`. Shared private test harness material is vendored from that repository and remains unpublished.
