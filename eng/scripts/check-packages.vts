@@ -1,0 +1,23 @@
+// Fast standalone repository consistency gate; performs no network access.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dir, "../..");
+const packages = join(root, "os/jsr");
+const failures: string[] = [];
+for (const entry of readdirSync(packages, { withFileTypes: true })) {
+  if (!entry.isDirectory()) continue;
+  const manifestPath = join(packages, entry.name, "deno.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    name?: string;
+    repository?: { url?: string; directory?: string };
+  };
+  if (manifest.name !== `@neotales/${entry.name}`)
+    failures.push(`${entry.name}: unexpected package name ${manifest.name}`);
+  if (manifest.repository?.url !== "git+https://github.com/neotales/js-std.git")
+    failures.push(`${entry.name}: repository URL must target js-std`);
+  if (manifest.repository?.directory !== `os/jsr/${entry.name}`)
+    failures.push(`${entry.name}: repository directory is incorrect`);
+}
+if (failures.length) throw new Error(failures.join("\n"));
+console.log("package metadata is consistent");

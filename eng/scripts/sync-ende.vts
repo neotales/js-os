@@ -1,0 +1,58 @@
+// Copy each deno.json onto ende.json. --check validates generated copies.
+// Ende warns when it falls back to deno.json; symlinks are never accepted.
+import { lstatSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+
+const root = join(import.meta.dir, "../..");
+const check = process.argv.includes("--check");
+const args = process.argv.slice(2).filter((arg) => arg !== "--check");
+if (args.length) throw new Error("usage: vjs eng/scripts/sync-ende.vts [--check]");
+
+const pairs = [["deno.json", "ende.json"], ["deno.jsonc", "ende.jsonc"]] as const;
+const skip = new Set([".git", ".build", "node_modules", "dist"]);
+const failures: string[] = [];
+let wrote = 0;
+for (const dir of directories(root)) {
+  for (const [sourceName, destName] of pairs) {
+    const source = join(dir, sourceName);
+    const dest = join(dir, destName);
+    const sourceStat = stat(source);
+    const destStat = stat(dest);
+    if (!sourceStat?.isFile()) {
+      if (destStat) {
+        if (check) failures.push(`${rel(dest)} has no ${sourceName}`);
+        else unlinkSync(dest);
+      }
+      continue;
+    }
+    const bytes = readFileSync(source);
+    if (destStat?.isFile() && !destStat.isSymbolicLink() && same(dest, bytes)) continue;
+    if (check) {
+      failures.push(`${rel(dest)} is not a copy of ${sourceName}`);
+      continue;
+    }
+    if (destStat) unlinkSync(dest);
+    writeFileSync(dest, bytes);
+    wrote++;
+    console.log(rel(dest));
+  }
+}
+if (failures.length) throw new Error(failures.join("\n"));
+console.log(check ? "ende.json matches deno.json" : `synced ende.json (${wrote} written)`);
+
+function directories(dir: string): string[] {
+  const found = [dir];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!skip.has(entry.name) && !entry.isSymbolicLink() && entry.isDirectory())
+      found.push(...directories(join(dir, entry.name)));
+  }
+  return found;
+}
+function stat(path: string) {
+  try { return lstatSync(path); } catch { return null; }
+}
+function same(path: string, bytes: Uint8Array): boolean {
+  const current = readFileSync(path);
+  return current.length === bytes.length && current.every((byte, index) => byte === bytes[index]);
+}
+function rel(path: string): string { return relative(root, path).split("\\").join("/"); }
