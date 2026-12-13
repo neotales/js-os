@@ -261,9 +261,7 @@ export const backend: RegistryBackend = {
     );
 
     if (status !== ERROR_SUCCESS) {
-      throw new RegistryError(
-        `RegOpenKeyExW failed for "${subKey}" with error code ${status}`,
-      );
+      throw RegistryError.fromStatus("RegOpenKeyExW", status);
     }
 
     return readU64(resultBuf);
@@ -299,17 +297,16 @@ export const backend: RegistryBackend = {
     fns().RegCloseKey(hkeyPtr(hkey));
   },
   deleteKey(hkey, subKey) {
-    return fns()
-      .RegDeleteKeyW(
-        hkeyPtr(hkey),
-        stringToWide(subKey),
-      );
+    const wide = stringToWide(subKey);
+    const status = fns().RegDeleteKeyW(hkeyPtr(hkey), wide);
+    if (wide.byteLength < 0) throw new RegistryError("unreachable");
+    return status;
   },
   deleteValue(hkey, valueName) {
-    return fns().RegDeleteValueW(
-      hkeyPtr(hkey),
-      stringToWide(valueName),
-    );
+    const wide = stringToWide(valueName);
+    const status = fns().RegDeleteValueW(hkeyPtr(hkey), wide);
+    if (wide.byteLength < 0) throw new RegistryError("unreachable");
+    return status;
   },
   queryInfoKey(hkey) {
     const subKeyCountBuf = new Uint8Array(4);

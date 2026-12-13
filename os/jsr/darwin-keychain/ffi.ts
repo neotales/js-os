@@ -8,8 +8,24 @@ import type {
   SecretRecord,
 } from "./types.ts";
 import { DARWIN, KeychainHandle as KeychainHandleValue } from "./types.ts";
+import { backend as bunBackend } from "./ffi_bun.ts";
+import { backend as denoBackend, Keychain as denoKeychain } from "./ffi_deno.ts";
+import { backend as nodeBackend } from "./ffi_node.ts";
+import { KeychainError } from "./errors.ts";
 
-let unavailableReason = "macOS Keychain is only available through Deno FFI on macOS.";
+export { KeychainError } from "./errors.ts";
+
+let unavailableReason = DARWIN
+  ? "macOS Keychain backend is unavailable in this runtime."
+  : "macOS Keychain is only available on macOS.";
+
+function unavailable(): never {
+  throw new KeychainError(
+    DARWIN ? "VAEL_DARWIN_SYSTEM" : "VAEL_UNSUPPORTED_PLATFORM",
+    unavailableReason,
+  );
+}
+
 const unavailableBackend: DarwinKeychainBackend = {
   getSecretBytes(): Uint8Array | null {
     return unavailable();
@@ -25,174 +41,52 @@ const unavailableBackend: DarwinKeychainBackend = {
   },
 };
 
-let backend = unavailableBackend;
+let backend: DarwinKeychainBackend = unavailableBackend;
 let runtime: KeychainRuntime = "node";
+let backendLoaded = false;
+let backendPromise: Promise<DarwinKeychainBackend> | undefined;
+
+function vaelGetter(): ((specifier: string) => unknown) | undefined {
+  const vael = (globalThis as { Vael?: { getBuiltInModule?: (s: string) => unknown } }).Vael;
+  return typeof vael?.getBuiltInModule === "function"
+    ? (specifier) => vael.getBuiltInModule!(specifier)
+    : undefined;
+}
+
+function hasNodeFfiHost(): boolean {
+  // Same guard as linux-libsecret: under VaelJS or workerd the node:module
+  // shim is not a usable createRequire, and FFI selection must not probe it.
+  if (vaelGetter() !== undefined) return false;
+  if (typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair === "function") return false;
+  const proc = (globalThis as {
+    process?: { getBuiltinModule?: (name: string) => { createRequire?: unknown } | undefined };
+  }).process;
+  if (typeof proc?.getBuiltinModule !== "function") return false;
+  try {
+    return typeof proc.getBuiltinModule("node:module")?.createRequire === "function";
+  } catch {
+    return false;
+  }
+}
+
 interface DarwinKeychainApi {
-  /**
-   * Reads secret bytes from a generic-password item.
-   * @param service Keychain service name.
-   * @param account Keychain account name.
-   * @returns Secret bytes, or `null` when absent.
-   * @example
-   * ```ts
-   * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * const secret = DarwinKeychain.getSecretBytes("service", "account");
-   * ```
-   */
   getSecretBytes(service: string, account: string): Uint8Array | null;
-  /**
-   * Creates or replaces a generic-password item.
-   * @param service Keychain service name.
-   * @param account Keychain account name.
-   * @param secret Secret bytes to store.
-   * @returns Nothing.
-   * @example
-   * ```ts
-   * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * DarwinKeychain.saveSecretBytes("service", "account", new Uint8Array([1]));
-   * ```
-   */
   saveSecretBytes(service: string, account: string, secret: Uint8Array): void;
-  /**
-   * Deletes a generic-password item.
-   * @param service Keychain service name.
-   * @param account Keychain account name.
-   * @returns `true` when an item was deleted.
-   * @example
-   * ```ts
-   * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * DarwinKeychain.removeSecret("service", "account");
-   * ```
-   */
   removeSecret(service: string, account: string): boolean;
-  /**
-   * Lists generic-password items for a service.
-   * @param service Keychain service name.
-   * @returns Matching records with copied secret bytes.
-   * @example
-   * ```ts
-   * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * const records = DarwinKeychain.listSecrets("service");
-   * ```
-   */
-  listSecrets(service: string): SecretRecord[];
+  listSecrets(service?: string): SecretRecord[];
 }
 type KeychainApi = {
-  /**
-   * Finds a native generic-password item.
-   *
-   * @param service Service name.
-   * @param account Account name.
-   * @returns An owned item and copied secret, or `null`.
-   * @example
-   * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
-   * const result = Keychain.SecKeychainFindGenericPassword("service", "account");
-   * ```
-   */
   SecKeychainFindGenericPassword(service: string, account: string): GenericPassword | null;
-  /**
-   * Adds a native generic-password item.
-   *
-   * @param service Service name.
-   * @param account Account name.
-   * @param secret Secret bytes.
-   * @returns An owned item handle.
-   * @example
-   * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * const item = Keychain.SecKeychainAddGenericPassword("service", "account", new Uint8Array());
-   * ```
-   */
   SecKeychainAddGenericPassword(
     service: string,
     account: string,
     secret: Uint8Array,
   ): KeychainHandle;
-  /**
-   * Replaces item data.
-   *
-   * @param item Owned item handle.
-   * @param secret Replacement bytes.
-   * @returns Nothing.
-   * @example
-   * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * Keychain.SecKeychainItemModifyAttributesAndData(item, new Uint8Array());
-   * ```
-   */
   SecKeychainItemModifyAttributesAndData(item: KeychainHandle, secret: Uint8Array): void;
-  /**
-   * Deletes an item.
-   *
-   * @param item Owned item handle.
-   * @returns Nothing.
-   * @example
-   * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * Keychain.SecKeychainItemDelete(item);
-   * ```
-   */
   SecKeychainItemDelete(item: KeychainHandle): void;
-  /**
-   * Creates a generic-password search.
-   *
-   * @param service Service name.
-   * @returns An owned search handle.
-   * @example
-   * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * const search = Keychain.SecKeychainSearchCreateFromAttributes("service");
-   * ```
-   */
   SecKeychainSearchCreateFromAttributes(service: string): KeychainHandle;
-  /**
-   * Advances a search.
-   *
-   * @param search Owned search handle.
-   * @returns The next owned item, or `null`.
-   * @example
-   * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * const item = Keychain.SecKeychainSearchCopyNext(search);
-   * ```
-   */
   SecKeychainSearchCopyNext(search: KeychainHandle): KeychainHandle | null;
-  /**
-   * Copies an item's account and secret.
-   *
-   * @param item Owned item handle.
-   * @param service Service name.
-   * @returns A copied record, or `null`.
-   * @example
-   * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * const record = Keychain.SecKeychainItemCopyAttributesAndData(item, "service");
-   * ```
-   */
   SecKeychainItemCopyAttributesAndData(item: KeychainHandle, service: string): SecretRecord | null;
-  /**
-   * Releases an owned Security.framework reference.
-   *
-   * @param handle Owned item or search handle.
-   * @returns Nothing.
-   * @example
-   * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
-   *
-   * Keychain.CFRelease(handle);
-   * ```
-   */
   CFRelease(handle: KeychainHandle): void;
 };
 const unavailableKeychain: KeychainApi = {
@@ -244,28 +138,29 @@ function searchPointer(handle: KeychainHandle): SearchPointer {
 
 const portableKeychain: KeychainApi = {
   SecKeychainFindGenericPassword(service, account): GenericPassword | null {
-    const secret = backend.getSecretBytes(service, account);
+    const secret = getDarwinBackendSync().getSecretBytes(service, account);
     return secret === null
       ? null
       : { item: new KeychainHandleValue(runtime, { service, account }), secret };
   },
   SecKeychainAddGenericPassword(service, account, secret): KeychainHandle {
-    backend.saveSecretBytes(service, account, secret);
+    getDarwinBackendSync().saveSecretBytes(service, account, secret);
     return new KeychainHandleValue(runtime, { service, account });
   },
   SecKeychainItemModifyAttributesAndData(item, secret): void {
     const pointer = itemPointer(item);
-    backend.saveSecretBytes(pointer.service, pointer.account, secret);
+    getDarwinBackendSync().saveSecretBytes(pointer.service, pointer.account, secret);
   },
   SecKeychainItemDelete(item): void {
     const pointer = itemPointer(item);
-    if (!backend.removeSecret(pointer.service, pointer.account))
+    if (!getDarwinBackendSync().removeSecret(pointer.service, pointer.account))
       throw new Error("SecKeychainItemDelete could not find the item.");
   },
   SecKeychainSearchCreateFromAttributes(service): KeychainHandle {
-    if (backend.listSecrets === undefined)
+    const resolved = getDarwinBackendSync();
+    if (resolved.listSecrets === undefined)
       throw new Error("Keychain enumeration is unavailable in this runtime.");
-    return new KeychainHandleValue(runtime, { records: backend.listSecrets(service), index: 0 });
+    return new KeychainHandleValue(runtime, { records: resolved.listSecrets(service), index: 0 });
   },
   SecKeychainSearchCopyNext(search): KeychainHandle | null {
     const pointer = searchPointer(search);
@@ -278,7 +173,7 @@ const portableKeychain: KeychainApi = {
     const pointer = itemPointer(item);
     if (pointer.service !== service)
       throw new RangeError("Item handle does not belong to the requested service.");
-    const secret = backend.getSecretBytes(service, pointer.account);
+    const secret = getDarwinBackendSync().getSecretBytes(service, pointer.account);
     return secret === null ? null : { service, account: pointer.account, secret };
   },
   CFRelease(handle): void {
@@ -290,69 +185,112 @@ const portableKeychain: KeychainApi = {
 /**
  * Security.framework-style operations using opaque handles.
  *
- * @example
- * ```ts
- * import { Keychain } from "@neotales/darwin-keychain/ffi";
- *
- * const result = Keychain.SecKeychainFindGenericPassword("service", "account");
- * ```
+ * Backend selection is lazy (first call); under Deno the native handle API is
+ * used, elsewhere a portable adapter over the byte backend.
  */
-export let Keychain: KeychainApi = unavailableKeychain;
-let available = false;
-// #region darwin-keychain-runtime-backend
-// Guarded: the dynamic imports are not evaluated on a runtime that is not
-// macOS, so no native module loads there. The JerryScript build removes this
-// region because its IIFE bundle cannot parse top-level await.
-if (DARWIN) {
+export const Keychain: KeychainApi = new Proxy({} as KeychainApi, {
+  get(_target, prop) {
+    const resolved = currentKeychainApi();
+    const value = (resolved as unknown as Record<string | symbol, unknown>)[prop];
+    return typeof value === "function" ? value.bind(resolved) : value;
+  },
+});
+let denoKeychainActive = false;
+function currentKeychainApi(): KeychainApi {
+  getDarwinBackendSync();
+  return denoKeychainActive ? denoKeychain : portableKeychain;
+}
+
+/**
+ * Loads (once) and returns the synchronous macOS Keychain backend.
+ *
+ * @throws {KeychainError} When no synchronous backend is available (including
+ *   txiki.js, which is async-only, and VaelJS, where the vault uses the
+ *   guarded `vael:darwin/keychain` module instead).
+ * @internal
+ */
+export function getDarwinBackendSync(): DarwinKeychainBackend {
+  if (backendLoaded) return backend;
+  if (vaelGetter() !== undefined) {
+    throw new KeychainError(
+      "VAEL_UNSUPPORTED_RUNTIME",
+      "Under VaelJS use the guarded vael:darwin/keychain module (vault layer); FFI backends are not loaded and process.getBuiltinModule is never consulted.",
+    );
+  }
+  if (!DARWIN) unavailable();
   try {
     if ("Deno" in globalThis) {
-      const ffi = await import("./ffi_deno.ts");
-      backend = ffi.backend;
-      Keychain = ffi.Keychain;
+      backend = denoBackend;
       runtime = "deno";
+      denoKeychainActive = true;
     } else if ("Bun" in globalThis) {
-      backend = (await import("./ffi_bun.ts")).backend;
-      Keychain = portableKeychain;
+      backend = bunBackend;
       runtime = "bun";
     } else if ("tjs" in globalThis) {
-      const ffi = await import("./ffi_txiki.ts");
-      // tjs:ffi opens frameworks lazily. Probe the real load before claiming
-      // availability, without reading a keychain item.
-      ffi.open();
-      backend = ffi.backend;
-      Keychain = portableKeychain;
-      runtime = "tjs";
-    } else if (typeof (globalThis as { process?: { getBuiltinModule?: unknown } }).process?.getBuiltinModule === "function") {
-      backend = (await import("./ffi_node.ts")).backend;
-      Keychain = portableKeychain;
+      throw new KeychainError(
+        "VAEL_UNSUPPORTED_RUNTIME",
+        "txiki.js FFI is async-only: use the async vault API instead of the *Sync methods.",
+      );
+    } else if (hasNodeFfiHost()) {
+      backend = nodeBackend;
       runtime = "node";
     } else {
-      throw new Error("No Keychain FFI backend for this runtime.");
+      throw new KeychainError(
+        "VAEL_UNSUPPORTED_RUNTIME",
+        "No Keychain FFI backend for this runtime. Use Deno with --allow-ffi, Bun, or Node.js >= 26 with --experimental-ffi.",
+      );
     }
-    available = true;
+    backendLoaded = true;
+    return backend;
   } catch (error) {
+    if (error instanceof KeychainError) throw error;
     unavailableReason = error instanceof Error ? error.message : String(error);
+    throw new KeychainError("VAEL_DARWIN_SYSTEM", unavailableReason, { cause: error });
   }
 }
-// #endregion darwin-keychain-runtime-backend
 
-function unavailable(): never {
-  throw new Error(unavailableReason);
+/**
+ * Loads (once) and returns the macOS Keychain backend, importing the txiki.js
+ * backend dynamically under txiki.js.
+ *
+ * @internal
+ */
+export async function getDarwinBackendAsync(): Promise<DarwinKeychainBackend> {
+  if (backendLoaded) return backend;
+  backendPromise ??= (async () => {
+    if ("tjs" in globalThis && vaelGetter() === undefined && DARWIN) {
+      const ffi = await import("./ffi_txiki.ts");
+      await ffi.loadTxikiBackendAsync();
+      ffi.open();
+      backend = ffi.backend;
+      runtime = "tjs";
+      backendLoaded = true;
+      return backend;
+    }
+    return getDarwinBackendSync();
+  })();
+  try {
+    return await backendPromise;
+  } catch (error) {
+    backendPromise = undefined;
+    throw error;
+  }
 }
 
 /**
  * Reports whether the native Keychain backend loaded successfully.
  *
- * @returns `true` when Security.framework operations are available.
- * @example
- * ```ts
- * import { isDarwinKeychainAvailable } from "@neotales/darwin-keychain/ffi";
- *
- * if (isDarwinKeychainAvailable()) console.log("Keychain is available");
- * ```
+ * Probing is lazy: it loads the backend once and performs one read-only
+ * lookup of a probe item, so missing FFI permission reports `false`.
  */
 export function isDarwinKeychainAvailable(): boolean {
-  return available;
+  try {
+    const resolved = getDarwinBackendSync();
+    resolved.getSecretBytes("__neotales_probe__", "__neotales_probe__");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -360,34 +298,31 @@ export function isDarwinKeychainAvailable(): boolean {
  *
  * @returns An error carrying the load or platform reason.
  */
-export function darwinKeychainUnavailableError(): Error {
-  return new Error(unavailableReason);
+export function darwinKeychainUnavailableError(): KeychainError {
+  return new KeychainError(
+    DARWIN ? "VAEL_DARWIN_SYSTEM" : "VAEL_UNSUPPORTED_PLATFORM",
+    unavailableReason,
+  );
 }
 
 /**
  * Byte-oriented native generic-password operations.
- *
- * @example
- * ```ts
- * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
- *
- * const secret = DarwinKeychain.getSecretBytes("service", "account");
- * ```
  */
 export const DarwinKeychain: DarwinKeychainApi = {
   getSecretBytes(service: string, account: string): Uint8Array | null {
-    return backend.getSecretBytes(service, account);
+    return getDarwinBackendSync().getSecretBytes(service, account);
   },
   saveSecretBytes(service: string, account: string, secret: Uint8Array): void {
-    backend.saveSecretBytes(service, account, secret);
+    getDarwinBackendSync().saveSecretBytes(service, account, secret);
   },
   removeSecret(service: string, account: string): boolean {
-    return backend.removeSecret(service, account);
+    return getDarwinBackendSync().removeSecret(service, account);
   },
-  listSecrets(service: string): SecretRecord[] {
-    if (backend.listSecrets === undefined)
+  listSecrets(service?: string): SecretRecord[] {
+    const resolved = getDarwinBackendSync();
+    if (resolved.listSecrets === undefined)
       throw new Error("Keychain enumeration is unavailable in this runtime.");
-    return backend.listSecrets(service);
+    return resolved.listSecrets(service ?? "");
   },
 };
 

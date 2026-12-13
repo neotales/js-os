@@ -15,7 +15,15 @@ import { retaining } from "./retain.ts";
 // deno-lint-ignore no-explicit-any
 const deno = (globalThis as typeof globalThis & { Deno?: any }).Deno;
 
-const sec = deno.dlopen(
+function requireDeno(): any {
+  if (!deno || typeof deno.dlopen !== "function") {
+    throw new Error("Deno FFI is unavailable in this runtime (run Deno with --allow-ffi on macOS).");
+  }
+  return deno;
+}
+let secCache: ReturnType<ReturnType<typeof requireDeno>["dlopen"]> | undefined;
+function secLib(): NonNullable<typeof secCache> {
+  secCache ??= deno.dlopen(
   "/System/Library/Frameworks/Security.framework/Security",
   {
     SecKeychainFindGenericPassword: {
@@ -56,8 +64,11 @@ const sec = deno.dlopen(
     },
   } as const,
 );
-
-const cf = deno.dlopen(
+  return secCache;
+}
+let cfCache: ReturnType<ReturnType<typeof requireDeno>["dlopen"]> | undefined;
+function cfLib(): NonNullable<typeof cfCache> {
+  cfCache ??= deno.dlopen(
   "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
   {
     CFRelease: {
@@ -66,6 +77,8 @@ const cf = deno.dlopen(
     },
   } as const,
 );
+  return cfCache;
+}
 
 const ERR_ITEM_NOT_FOUND = -25300;
 const ITEM_CLASS_GENERIC_PASSWORD = 0x67656e70;
@@ -127,7 +140,7 @@ function accountForItem(item: bigint): string | null {
   const length = new Uint8Array(4);
   const owners = [tags, formats, info, attributes, length];
   const status = retaining(owners, () =>
-    sec.symbols.SecKeychainItemCopyAttributesAndData(
+    secLib().symbols.SecKeychainItemCopyAttributesAndData(
       deno.UnsafePointer.create(item),
       deno.UnsafePointer.of(info),
       null,
@@ -154,7 +167,7 @@ function accountForItem(item: bigint): string | null {
       throw new Error("SecKeychainItemCopyAttributesAndData returned a null account value");
     return new TextDecoder().decode(ptrToBytes(accountPointer, accountLength));
   } finally {
-    sec.symbols.SecKeychainItemFreeAttributesAndData(
+    secLib().symbols.SecKeychainItemFreeAttributesAndData(
       deno.UnsafePointer.create(attributesPointer),
       null,
     );
@@ -170,7 +183,7 @@ export const backend: DarwinKeychainBackend = {
     const itemRef = new Uint8Array(8);
     const owners = [serviceB, accountB, pwLen, pwData, itemRef];
     const status = retaining(owners, () =>
-      sec.symbols.SecKeychainFindGenericPassword(
+      secLib().symbols.SecKeychainFindGenericPassword(
         null,
         serviceB.length,
         serviceB,
@@ -192,10 +205,10 @@ export const backend: DarwinKeychainBackend = {
       return ptrToBytes(dataPtr, len);
     } finally {
       if (dataPtr) {
-        sec.symbols.SecKeychainItemFreeContent(null, deno.UnsafePointer.create(dataPtr));
+        secLib().symbols.SecKeychainItemFreeContent(null, deno.UnsafePointer.create(dataPtr));
       }
       if (refPtr)
-        cf.symbols.CFRelease(deno.UnsafePointer.create(refPtr));
+        cfLib().symbols.CFRelease(deno.UnsafePointer.create(refPtr));
     }
   },
 
@@ -208,7 +221,7 @@ export const backend: DarwinKeychainBackend = {
 
     const findOwners = [serviceB, accountB, pwLen, pwData, itemRef];
     const find = retaining(findOwners, () =>
-      sec.symbols.SecKeychainFindGenericPassword(
+      secLib().symbols.SecKeychainFindGenericPassword(
         null,
         serviceB.length,
         serviceB,
@@ -225,7 +238,7 @@ export const backend: DarwinKeychainBackend = {
     try {
       if (find === 0 && refPtr) {
         const status = retaining([secret, refPtr], () =>
-          sec.symbols.SecKeychainItemModifyAttributesAndData(
+          secLib().symbols.SecKeychainItemModifyAttributesAndData(
             deno.UnsafePointer.create(refPtr),
             null,
             secret.length,
@@ -241,7 +254,7 @@ export const backend: DarwinKeychainBackend = {
 
       const outRef = new Uint8Array(8);
       const add = retaining([serviceB, accountB, secret, outRef], () =>
-        sec.symbols.SecKeychainAddGenericPassword(
+        secLib().symbols.SecKeychainAddGenericPassword(
           null,
           serviceB.length,
           serviceB,
@@ -254,13 +267,13 @@ export const backend: DarwinKeychainBackend = {
       osCheck(add, "SecKeychainAddGenericPassword failed");
       const newRef = readPtr(outRef);
       if (newRef)
-        cf.symbols.CFRelease(deno.UnsafePointer.create(newRef));
+        cfLib().symbols.CFRelease(deno.UnsafePointer.create(newRef));
     } finally {
       if (dataPtr) {
-        sec.symbols.SecKeychainItemFreeContent(null, deno.UnsafePointer.create(dataPtr));
+        secLib().symbols.SecKeychainItemFreeContent(null, deno.UnsafePointer.create(dataPtr));
       }
       if (refPtr)
-        cf.symbols.CFRelease(deno.UnsafePointer.create(refPtr));
+        cfLib().symbols.CFRelease(deno.UnsafePointer.create(refPtr));
     }
   },
 
@@ -272,7 +285,7 @@ export const backend: DarwinKeychainBackend = {
     const itemRef = new Uint8Array(8);
     const owners = [serviceB, accountB, pwLen, pwData, itemRef];
     const status = retaining(owners, () =>
-      sec.symbols.SecKeychainFindGenericPassword(
+      secLib().symbols.SecKeychainFindGenericPassword(
         null,
         serviceB.length,
         serviceB,
@@ -292,16 +305,16 @@ export const backend: DarwinKeychainBackend = {
       if (!refPtr)
         return false;
       osCheck(
-        sec.symbols.SecKeychainItemDelete(deno.UnsafePointer.create(refPtr)),
+        secLib().symbols.SecKeychainItemDelete(deno.UnsafePointer.create(refPtr)),
         "SecKeychainItemDelete failed",
       );
       return true;
     } finally {
       if (dataPtr) {
-        sec.symbols.SecKeychainItemFreeContent(null, deno.UnsafePointer.create(dataPtr));
+        secLib().symbols.SecKeychainItemFreeContent(null, deno.UnsafePointer.create(dataPtr));
       }
       if (refPtr)
-        cf.symbols.CFRelease(deno.UnsafePointer.create(refPtr));
+        cfLib().symbols.CFRelease(deno.UnsafePointer.create(refPtr));
     }
   },
 
@@ -318,7 +331,7 @@ export const backend: DarwinKeychainBackend = {
     const searchRefBuf = new Uint8Array(8);
     const owners = [attr.serviceBytes, attr.attribute, list, searchRefBuf];
     const createStatus = retaining(owners, () =>
-      sec.symbols.SecKeychainSearchCreateFromAttributes(
+      secLib().symbols.SecKeychainSearchCreateFromAttributes(
         null,
         ITEM_CLASS_GENERIC_PASSWORD,
         deno.UnsafePointer.of(list),
@@ -334,7 +347,7 @@ export const backend: DarwinKeychainBackend = {
     try {
       while (true) {
         const itemRefBuf = new Uint8Array(8);
-        const next = sec.symbols.SecKeychainSearchCopyNext(
+        const next = secLib().symbols.SecKeychainSearchCopyNext(
           deno.UnsafePointer.create(searchRef),
           itemRefBuf,
         );
@@ -361,7 +374,7 @@ export const backend: DarwinKeychainBackend = {
 
           const outAttrs = new Uint8Array(8);
           const outLen = new Uint8Array(4);
-          const copyStatus = sec.symbols.SecKeychainItemCopyAttributesAndData(
+          const copyStatus = secLib().symbols.SecKeychainItemCopyAttributesAndData(
             deno.UnsafePointer.create(itemRef),
             deno.UnsafePointer.of(info),
             null,
@@ -390,7 +403,7 @@ export const backend: DarwinKeychainBackend = {
                 account = new TextDecoder().decode(ptrToBytes(dataPtr, alen));
               }
             } finally {
-              sec.symbols.SecKeychainItemFreeAttributesAndData(
+              secLib().symbols.SecKeychainItemFreeAttributesAndData(
                 deno.UnsafePointer.create(attrsPtr),
                 null,
               );
@@ -404,12 +417,12 @@ export const backend: DarwinKeychainBackend = {
             continue;
           results.push({ service, account, secret });
         } finally {
-          cf.symbols.CFRelease(deno.UnsafePointer.create(itemRef));
+          cfLib().symbols.CFRelease(deno.UnsafePointer.create(itemRef));
         }
       }
     } finally {
       if (searchRef) {
-        cf.symbols.CFRelease(deno.UnsafePointer.create(searchRef));
+        cfLib().symbols.CFRelease(deno.UnsafePointer.create(searchRef));
       }
     }
 
@@ -544,7 +557,7 @@ export const Keychain: KeychainApi = {
     const length = new Uint8Array(4);
     const data = new Uint8Array(8);
     const item = new Uint8Array(8);
-    const status = sec.symbols.SecKeychainFindGenericPassword(
+    const status = secLib().symbols.SecKeychainFindGenericPassword(
       null,
       serviceBytes.length,
       serviceBytes,
@@ -569,7 +582,7 @@ export const Keychain: KeychainApi = {
       };
     } finally {
       if (dataPointer)
-        sec.symbols.SecKeychainItemFreeContent(null, deno.UnsafePointer.create(dataPointer));
+        secLib().symbols.SecKeychainItemFreeContent(null, deno.UnsafePointer.create(dataPointer));
     }
   },
 
@@ -582,7 +595,7 @@ export const Keychain: KeychainApi = {
     const accountBytes = cbytes(account);
     const item = new Uint8Array(8);
     osCheck(
-      sec.symbols.SecKeychainAddGenericPassword(
+      secLib().symbols.SecKeychainAddGenericPassword(
         null,
         serviceBytes.length,
         serviceBytes,
@@ -602,7 +615,7 @@ export const Keychain: KeychainApi = {
 
   SecKeychainItemModifyAttributesAndData(item: KeychainHandle, secret: Uint8Array): void {
     osCheck(
-      sec.symbols.SecKeychainItemModifyAttributesAndData(
+      secLib().symbols.SecKeychainItemModifyAttributesAndData(
         deno.UnsafePointer.create(pointerOf(item)),
         null,
         secret.length,
@@ -614,25 +627,26 @@ export const Keychain: KeychainApi = {
 
   SecKeychainItemDelete(item: KeychainHandle): void {
     osCheck(
-      sec.symbols.SecKeychainItemDelete(deno.UnsafePointer.create(pointerOf(item))),
+      secLib().symbols.SecKeychainItemDelete(deno.UnsafePointer.create(pointerOf(item))),
       "SecKeychainItemDelete failed",
     );
   },
 
   SecKeychainSearchCreateFromAttributes(service: string): KeychainHandle {
-    const { serviceBytes: _serviceBytes, attribute } = toAttr(service);
+    const { serviceBytes, attribute } = toAttr(service);
     const list = new Uint8Array(16);
     const view = new DataView(list.buffer);
     view.setUint32(0, 1, true);
     view.setBigUint64(8, BigInt(deno.UnsafePointer.value(deno.UnsafePointer.of(attribute))), true);
     const search = new Uint8Array(8);
     osCheck(
-      sec.symbols.SecKeychainSearchCreateFromAttributes(
-        null,
-        ITEM_CLASS_GENERIC_PASSWORD,
-        deno.UnsafePointer.of(list),
-        search,
-      ),
+      retaining([serviceBytes, attribute, list, search], () =>
+        secLib().symbols.SecKeychainSearchCreateFromAttributes(
+          null,
+          ITEM_CLASS_GENERIC_PASSWORD,
+          deno.UnsafePointer.of(list),
+          search,
+        )),
       "SecKeychainSearchCreateFromAttributes failed",
     );
     const pointer = readPtr(search);
@@ -643,7 +657,7 @@ export const Keychain: KeychainApi = {
 
   SecKeychainSearchCopyNext(search: KeychainHandle): KeychainHandle | null {
     const item = new Uint8Array(8);
-    const status = sec.symbols.SecKeychainSearchCopyNext(
+    const status = secLib().symbols.SecKeychainSearchCopyNext(
       deno.UnsafePointer.create(pointerOf(search)),
       item,
     );
@@ -663,7 +677,7 @@ export const Keychain: KeychainApi = {
   },
 
   CFRelease(handle: KeychainHandle): void {
-    cf.symbols.CFRelease(deno.UnsafePointer.create(pointerOf(handle)));
+    cfLib().symbols.CFRelease(deno.UnsafePointer.create(pointerOf(handle)));
   },
 };
 

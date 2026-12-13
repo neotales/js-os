@@ -1,92 +1,108 @@
-import "./_dnt.polyfills.js";
 import { GCancellableHandle, prepareGCancellable, prepareLibsecretError, releaseGCancellable, SecretPasswordHandle, SecretSchemaHandle, setLibsecretError, } from "./types.js";
 import { copyExactBytes, detectEndianness, detectPointerWidth, readGSize, requireLibsecretAbi, } from "./abi.js";
 import { decodeUtf8 } from "./encoding.js";
+import { retainAlive } from "./retain.js";
+import { libsecretError } from "./errors.js";
 // Fail closed before loading native code: every operation parses 64-bit
-// little-endian GError and pointer structures.
-requireLibsecretAbi(detectPointerWidth(), detectEndianness());
+// little-endian GError and pointer structures. The gate runs inside the lazy
+// library factories below, before the first dlopen, so merely importing this
+// module on a 32-bit or big-endian host never throws.
+function assertAbi() {
+    requireLibsecretAbi(detectPointerWidth(), detectEndianness());
+}
 // deno-lint-ignore no-explicit-any
 const deno = globalThis.Deno;
-const libsecret = deno.dlopen("libsecret-1.so.0", {
-    secret_schema_new: {
-        parameters: ["buffer", "u32", "buffer", "u32", "buffer", "u32", "pointer"],
-        result: "pointer",
-    },
-    secret_password_lookup_sync: {
-        parameters: [
-            "pointer",
-            "pointer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "pointer",
-        ],
-        result: "pointer",
-    },
-    secret_password_store_sync: {
-        parameters: [
-            "pointer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "pointer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "pointer",
-        ],
-        result: "i32",
-    },
-    secret_password_clear_sync: {
-        parameters: [
-            "pointer",
-            "pointer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "buffer",
-            "pointer",
-        ],
-        result: "i32",
-    },
-    secret_password_search_sync: {
-        parameters: ["pointer", "u32", "pointer", "buffer", "buffer", "buffer", "pointer"],
-        result: "pointer",
-    },
-    secret_password_free: { parameters: ["pointer"], result: "void" },
-});
-const glib = deno.dlopen("libglib-2.0.so.0", {
-    g_error_free: { parameters: ["pointer"], result: "void" },
-    g_hash_table_lookup: { parameters: ["pointer", "buffer"], result: "pointer" },
-    g_hash_table_unref: { parameters: ["pointer"], result: "void" },
-    g_list_free: { parameters: ["pointer"], result: "void" },
-});
-const gobject = deno.dlopen("libgobject-2.0.so.0", { g_object_unref: { parameters: ["pointer"], result: "void" } });
-const gio = (() => {
+function requireDeno() {
+    if (!deno || typeof deno.dlopen !== "function") {
+        throw libsecretError("VAEL_UNSUPPORTED_RUNTIME", "Deno FFI is unavailable in this runtime.");
+    }
+    return deno;
+}
+let libsecretCache;
+function libsecretLib() {
+    if (libsecretCache !== undefined)
+        return libsecretCache;
+    assertAbi();
+    libsecretCache = requireDeno().dlopen("libsecret-1.so.0", {
+        secret_schema_new: {
+            parameters: ["buffer", "u32", "buffer", "u32", "buffer", "u32", "pointer"],
+            result: "pointer",
+        },
+        secret_password_lookup_sync: {
+            parameters: ["pointer", "pointer", "buffer", "buffer", "buffer", "buffer", "buffer", "pointer"],
+            result: "pointer",
+        },
+        secret_password_store_sync: {
+            parameters: ["pointer", "buffer", "buffer", "buffer", "pointer", "buffer", "buffer", "buffer", "buffer", "buffer", "pointer"],
+            result: "i32",
+        },
+        secret_password_clear_sync: {
+            parameters: ["pointer", "pointer", "buffer", "buffer", "buffer", "buffer", "buffer", "pointer"],
+            result: "i32",
+        },
+        secret_password_search_sync: {
+            parameters: ["pointer", "u32", "pointer", "buffer", "buffer", "buffer", "pointer"],
+            result: "pointer",
+        },
+        secret_password_free: { parameters: ["pointer"], result: "void" },
+    });
+    return libsecretCache;
+}
+let glibCache;
+function glibLib() {
+    if (glibCache !== undefined)
+        return glibCache;
+    assertAbi();
+    glibCache = requireDeno().dlopen("libglib-2.0.so.0", {
+        g_error_free: { parameters: ["pointer"], result: "void" },
+        g_hash_table_lookup: { parameters: ["pointer", "buffer"], result: "pointer" },
+        g_hash_table_unref: { parameters: ["pointer"], result: "void" },
+        g_list_free: { parameters: ["pointer"], result: "void" },
+    });
+    return glibCache;
+}
+let gobjectCache;
+function gobjectLib() {
+    if (gobjectCache !== undefined)
+        return gobjectCache;
+    assertAbi();
+    gobjectCache = requireDeno().dlopen("libgobject-2.0.so.0", { g_object_unref: { parameters: ["pointer"], result: "void" } });
+    return gobjectCache;
+}
+let gioCache;
+let gioTried = false;
+function gioLib() {
+    if (gioTried)
+        return gioCache;
+    gioTried = true;
+    assertAbi();
     try {
-        return deno.dlopen("libgio-2.0.so.0", {
+        gioCache = requireDeno().dlopen("libgio-2.0.so.0", {
             g_cancellable_new: { parameters: [], result: "pointer" },
             g_cancellable_cancel: { parameters: ["pointer"], result: "void" },
         });
     }
     catch {
-        return undefined;
+        gioCache = undefined;
     }
-})();
-const listing = deno.dlopen("libsecret-1.so.0", {
-    secret_retrievable_get_attributes: { parameters: ["pointer"], result: "pointer" },
-    secret_retrievable_retrieve_secret_sync: {
-        parameters: ["pointer", "pointer", "buffer"],
-        result: "pointer",
-    },
-    secret_value_get: { parameters: ["pointer", "buffer"], result: "pointer" },
-    secret_value_unref: { parameters: ["pointer"], result: "void" },
-});
+    return gioCache;
+}
+let listingCache;
+function listingLib() {
+    if (listingCache !== undefined)
+        return listingCache;
+    assertAbi();
+    listingCache = requireDeno().dlopen("libsecret-1.so.0", {
+        secret_retrievable_get_attributes: { parameters: ["pointer"], result: "pointer" },
+        secret_retrievable_retrieve_secret_sync: {
+            parameters: ["pointer", "pointer", "buffer"],
+            result: "pointer",
+        },
+        secret_value_get: { parameters: ["pointer", "buffer"], result: "pointer" },
+        secret_value_unref: { parameters: ["pointer"], result: "void" },
+    });
+    return listingCache;
+}
 const encoder = new TextEncoder();
 const runtime = "deno";
 let listSchema = null;
@@ -145,7 +161,7 @@ function throwIfError(errorOut) {
         return;
     const messagePointer = readU64(new deno.UnsafePointerView(deno.UnsafePointer.create(error)), 8);
     const message = messagePointer === 0n ? "Unknown libsecret error" : readCString(messagePointer);
-    glib.symbols.g_error_free(deno.UnsafePointer.create(error));
+    glibLib().symbols.g_error_free(deno.UnsafePointer.create(error));
     throw new Error(message || "Unknown libsecret error");
 }
 function captureError(errorOut, errorStorage) {
@@ -158,14 +174,16 @@ function captureError(errorOut, errorStorage) {
         message = messagePointer === 0n ? message : readCString(messagePointer);
     }
     finally {
-        glib.symbols.g_error_free(deno.UnsafePointer.create(error));
+        glibLib().symbols.g_error_free(deno.UnsafePointer.create(error));
     }
     setLibsecretError(errorOut, new Error(message || "Unknown libsecret error"));
 }
 function secretSchemaNew(name, flags, attributeName1, attributeType1, attributeName2, attributeType2, terminator) {
     if (terminator !== null)
         throw new TypeError("The libsecret attribute terminator must be null.");
-    const value = libsecret.symbols.secret_schema_new(cstr(name), flags, cstr(attributeName1), attributeType1, cstr(attributeName2), attributeType2, terminator);
+    const owners = [cstr(name), cstr(attributeName1), cstr(attributeName2)];
+    const value = libsecretLib().symbols.secret_schema_new(owners[0], flags, owners[1], attributeType1, owners[2], attributeType2, terminator);
+    retainAlive(owners);
     if (value === null)
         return null;
     return new SecretSchemaHandle(runtime, pointerValue(value));
@@ -175,7 +193,9 @@ function secretPasswordLookupSync(schema, cancellable, errorOut, attributeName1,
         throw new TypeError("The libsecret attribute terminator must be null.");
     prepareLibsecretError(errorOut, runtime);
     const errorStorage = new Uint8Array(8);
-    const value = libsecret.symbols.secret_password_lookup_sync(nativePointer(schema), cancellable === null ? null : cancellablePointer(cancellable), errorStorage, cstr(attributeName1), cstr(attributeValue1), cstr(attributeName2), cstr(attributeValue2), terminator);
+    const owners = [errorStorage, cstr(attributeName1), cstr(attributeValue1), cstr(attributeName2), cstr(attributeValue2)];
+    const value = libsecretLib().symbols.secret_password_lookup_sync(nativePointer(schema), cancellable === null ? null : cancellablePointer(cancellable), owners[0], owners[1], owners[2], owners[3], owners[4], terminator);
+    retainAlive(owners);
     captureError(errorOut, errorStorage);
     if (value === null)
         return null;
@@ -185,7 +205,7 @@ function secretPasswordLookupSync(schema, cancellable, errorOut, attributeName1,
         text = decodeUtf8(readCStringBytes(pointer), "secret");
     }
     catch (error) {
-        libsecret.symbols.secret_password_free(deno.UnsafePointer.create(pointer));
+        libsecretLib().symbols.secret_password_free(deno.UnsafePointer.create(pointer));
         throw error;
     }
     return new SecretPasswordHandle(runtime, pointer, text);
@@ -195,7 +215,9 @@ function secretPasswordStoreSync(schema, collection, label, password, cancellabl
         throw new TypeError("The libsecret attribute terminator must be null.");
     prepareLibsecretError(errorOut, runtime);
     const errorStorage = new Uint8Array(8);
-    const stored = libsecret.symbols.secret_password_store_sync(nativePointer(schema), cstr(collection), cstr(label), cstr(password), cancellable === null ? null : cancellablePointer(cancellable), errorStorage, cstr(attributeName1), cstr(attributeValue1), cstr(attributeName2), cstr(attributeValue2), terminator);
+    const owners = [cstr(collection), cstr(label), cstr(password), errorStorage, cstr(attributeName1), cstr(attributeValue1), cstr(attributeName2), cstr(attributeValue2)];
+    const stored = libsecretLib().symbols.secret_password_store_sync(nativePointer(schema), owners[0], owners[1], owners[2], cancellable === null ? null : cancellablePointer(cancellable), owners[3], owners[4], owners[5], owners[6], owners[7], terminator);
+    retainAlive(owners);
     captureError(errorOut, errorStorage);
     return Boolean(stored);
 }
@@ -204,32 +226,34 @@ function secretPasswordClearSync(schema, cancellable, errorOut, attributeName1, 
         throw new TypeError("The libsecret attribute terminator must be null.");
     prepareLibsecretError(errorOut, runtime);
     const errorStorage = new Uint8Array(8);
-    const cleared = libsecret.symbols.secret_password_clear_sync(nativePointer(schema), cancellable === null ? null : cancellablePointer(cancellable), errorStorage, cstr(attributeName1), cstr(attributeValue1), cstr(attributeName2), cstr(attributeValue2), terminator);
+    const owners = [errorStorage, cstr(attributeName1), cstr(attributeValue1), cstr(attributeName2), cstr(attributeValue2)];
+    const cleared = libsecretLib().symbols.secret_password_clear_sync(nativePointer(schema), cancellable === null ? null : cancellablePointer(cancellable), owners[0], owners[1], owners[2], owners[3], owners[4], terminator);
+    retainAlive(owners);
     captureError(errorOut, errorStorage);
     return Boolean(cleared);
 }
 function secretPasswordFree(password) {
-    libsecret.symbols.secret_password_free(nativePointer(password));
+    libsecretLib().symbols.secret_password_free(nativePointer(password));
 }
 function cancellableNew() {
-    if (gio === undefined)
+    if (gioLib() === undefined)
         throw new Error("GIO is unavailable; install libgio-2.0 to use GCancellable operations.");
-    const cancellable = gio.symbols.g_cancellable_new();
+    const cancellable = gioLib().symbols.g_cancellable_new();
     if (cancellable === null)
         throw new Error("Failed to create GCancellable.");
     return new GCancellableHandle(runtime, pointerValue(cancellable));
 }
 function cancellableCancel(cancellable) {
-    if (gio === undefined)
+    if (gioLib() === undefined)
         throw new Error("GIO is unavailable; install libgio-2.0 to use GCancellable operations.");
-    gio.symbols.g_cancellable_cancel(cancellablePointer(cancellable));
+    gioLib().symbols.g_cancellable_cancel(cancellablePointer(cancellable));
 }
 function cancellableRelease(cancellable) {
-    if (gio === undefined)
+    if (gioLib() === undefined)
         throw new Error("GIO is unavailable; install libgio-2.0 to use GCancellable operations.");
     const pointer = cancellablePointer(cancellable);
     releaseGCancellable(cancellable, runtime);
-    gobject.symbols.g_object_unref(pointer);
+    gobjectLib().symbols.g_object_unref(pointer);
 }
 function getListSchema() {
     if (listSchema === null) {
@@ -243,7 +267,9 @@ function getListSchema() {
 function listSecretRecords(service) {
     const width = 64;
     const errorOut = new Uint8Array(8);
-    const list = libsecret.symbols.secret_password_search_sync(nativePointer(getListSchema()), 2, null, errorOut, cstr("service"), cstr(service), null);
+    const searchOwners = service === undefined ? [errorOut] : [errorOut, cstr("service"), cstr(service)];
+    const list = libsecretLib().symbols.secret_password_search_sync(nativePointer(getListSchema()), 2, null, searchOwners[0], searchOwners.length > 1 ? searchOwners[1] : null, searchOwners.length > 2 ? searchOwners[2] : null, null);
+    retainAlive(searchOwners);
     throwIfError(errorOut);
     if (list === null)
         return [];
@@ -254,42 +280,53 @@ function listSecretRecords(service) {
             const retrievable = listDataPointer(node);
             if (retrievable === 0n)
                 continue;
-            const attributes = listing.symbols.secret_retrievable_get_attributes(deno.UnsafePointer.create(retrievable));
+            const attributes = listingLib().symbols.secret_retrievable_get_attributes(deno.UnsafePointer.create(retrievable));
+            // NULL attributes must never reach g_hash_table_lookup/unref.
+            if (attributes === null)
+                continue;
             try {
-                const account = glib.symbols.g_hash_table_lookup(attributes, cstr("account"));
+                const accountName = cstr("account");
+                const account = glibLib().symbols.g_hash_table_lookup(attributes, accountName);
+                retainAlive([accountName]);
+                const serviceName = cstr("service");
+                const serviceAttr = glibLib().symbols.g_hash_table_lookup(attributes, serviceName);
+                retainAlive([serviceName]);
+                const recordService = serviceAttr !== null
+                    ? decodeUtf8(readCStringBytes(pointerValue(serviceAttr)), "service")
+                    : (service ?? "");
                 if (account === null)
                     continue;
                 const accountPointer = pointerValue(account);
                 const secretError = new Uint8Array(8);
-                const value = listing.symbols.secret_retrievable_retrieve_secret_sync(deno.UnsafePointer.create(retrievable), null, secretError);
+                const value = listingLib().symbols.secret_retrievable_retrieve_secret_sync(deno.UnsafePointer.create(retrievable), null, secretError);
                 throwIfError(secretError);
                 if (value === null)
                     continue;
                 try {
                     const lengthBuffer = new Uint8Array(width / 8);
-                    const secret = listing.symbols.secret_value_get(value, lengthBuffer);
+                    const secret = listingLib().symbols.secret_value_get(value, lengthBuffer);
                     const length = readGSize(lengthBuffer, 64);
                     if (secret === null) {
                         if (length !== 0)
                             throw new Error("secret_value_get returned a null pointer with a non-zero length");
-                        records.push({ service, account: decodeUtf8(readCStringBytes(accountPointer), "account"), secret: new Uint8Array(0) });
+                        records.push({ service: recordService, account: decodeUtf8(readCStringBytes(accountPointer), "account"), secret: new Uint8Array(0) });
                     }
                     else {
                         const pointer = pointerValue(secret);
                         const pointerView = new deno.UnsafePointerView(deno.UnsafePointer.create(pointer));
                         records.push({
-                            service,
+                            service: recordService,
                             account: decodeUtf8(readCStringBytes(accountPointer), "account"),
                             secret: copyExactBytes(length, (index) => pointerView.getUint8(index)),
                         });
                     }
                 }
                 finally {
-                    listing.symbols.secret_value_unref(value);
+                    listingLib().symbols.secret_value_unref(value);
                 }
             }
             finally {
-                glib.symbols.g_hash_table_unref(attributes);
+                glibLib().symbols.g_hash_table_unref(attributes);
             }
         }
     }
@@ -297,9 +334,9 @@ function listSecretRecords(service) {
         for (let node = listPointer; node !== 0n; node = listNextPointer(node)) {
             const retrievable = listDataPointer(node);
             if (retrievable !== 0n)
-                gobject.symbols.g_object_unref(deno.UnsafePointer.create(retrievable));
+                gobjectLib().symbols.g_object_unref(deno.UnsafePointer.create(retrievable));
         }
-        glib.symbols.g_list_free(deno.UnsafePointer.create(listPointer));
+        glibLib().symbols.g_list_free(deno.UnsafePointer.create(listPointer));
     }
     return records;
 }
@@ -310,8 +347,8 @@ export const backend = {
     secretPasswordStoreSync,
     secretPasswordClearSync,
     secretPasswordFree,
-    ...(gio === undefined ? {} : {
-        gio: { cancellableNew, cancellableCancel, cancellableRelease },
-    }),
+    get gio() {
+        return gioLib() === undefined ? undefined : { cancellableNew, cancellableCancel, cancellableRelease };
+    },
     listSecretRecords,
 };

@@ -156,6 +156,16 @@ export declare class SecretPasswordHandle {
      */
     text(): string;
     /**
+     * Drops the retained password text.
+     *
+     * Callers that have copied the text into their own buffer should invoke
+     * this before releasing the native handle so the JS string is not kept
+     * alive by the handle afterwards.
+     *
+     * @internal
+     */
+    forgetText(): void;
+    /**
      * Returns the native reference for the owning FFI implementation.
      *
      * @returns The runtime-specific native password pointer.
@@ -531,7 +541,7 @@ export interface LibsecretBindings extends LibsecretApi {
     /** GIO cancellable support when `libgio-2.0.so.0` was loaded. */
     readonly gio?: GioApi;
     /** Additional runtime-only capability used to preserve root `listSecrets`. */
-    listSecretRecords?: (service: string) => SecretRecord[];
+    listSecretRecords?: (service?: string) => SecretRecord[];
 }
 /**
  * Whether the current runtime is Linux.
@@ -545,3 +555,28 @@ export interface LibsecretBindings extends LibsecretApi {
  * ```
  */
 export declare const LINUX: boolean;
+/**
+ * Metadata record returned by `listSecrets` (never contains secret bytes),
+ * matching `vael:linux/libsecret`'s `LibsecretEntry`.
+ */
+export interface LibsecretEntry {
+    /** Service attribute value. */
+    readonly service: string;
+    /** Account attribute value. */
+    readonly account: string;
+    /** Optional item label, or `null` when unavailable. */
+    readonly label: string | null;
+    /** Creation timestamp (Unix seconds), or `null` when unavailable. */
+    readonly created: number | null;
+    /** Modification timestamp (Unix seconds), or `null` when unavailable. */
+    readonly modified: number | null;
+}
+/**
+ * Options controlling `saveSecret`, matching `vael:linux/libsecret`.
+ */
+export interface LibsecretOptions {
+    /** Human-readable label shown in keyring managers. */
+    label?: string;
+    /** Target Secret Service collection alias or D-Bus path. */
+    collection?: string;
+}

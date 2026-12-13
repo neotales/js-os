@@ -8,7 +8,6 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import { createTxikiBackend } from "./txiki_bindings.js";
 /**
  * Imports `tjs:ffi` through a variable specifier so the module is never
@@ -36,24 +35,68 @@ async function loadTxikiFfi() {
         throw new Error(`Failed to load "${specifier}", which is only available inside the txiki.js runtime: ${reason}`, { cause: error });
     }
 }
-const libsecret = createTxikiBackend(await loadTxikiFfi());
+let impl;
+let loading;
 /**
- * Eagerly opens libsecret, GLib, GObject, and GIO when present.
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
  *
- * @throws {Error} If a required native library cannot be loaded.
+ * Zero top-level await: this module is inert until this async loader runs.
  */
-export const open = libsecret.open;
-/**
- * Reports whether the required native libraries are currently open.
- *
- * @returns `true` after a successful {@link open} or lazy load and before {@link close}.
- */
-export const isOpened = libsecret.isOpened;
-/**
- * Unloads the libraries so a later {@link open} starts from a clean state.
- */
-export const close = libsecret.close;
+export async function loadTxikiBackendAsync() {
+    loading ??= loadTxikiFfi().then((ffi) => {
+        impl = createTxikiBackend(ffi);
+        return impl;
+    });
+    return (await loading).backend;
+}
+function requireImpl() {
+    if (impl === undefined) {
+        throw new Error("txiki libsecret backend is not loaded; await loadTxikiBackendAsync() first.");
+    }
+    return impl;
+}
+/** Eagerly opens libsecret, GLib, GObject, and GIO when present. */
+export function open() {
+    requireImpl().open();
+}
+/** Reports whether the required native libraries are currently open. */
+export function isOpened() {
+    return impl?.isOpened() ?? false;
+}
+/** Unloads the libraries so a later {@link open} starts from a clean state. */
+export function close() {
+    impl?.close();
+}
 /**
  * The txiki.js implementation of the {@link LibsecretBindings} contract.
+ * Load it with {@link loadTxikiBackendAsync} first.
  */
-export const backend = libsecret.backend;
+export const backend = {
+    get runtime() {
+        return requireImpl().backend.runtime;
+    },
+    secretSchemaNew(...args) {
+        return requireImpl().backend.secretSchemaNew(...args);
+    },
+    secretPasswordLookupSync(...args) {
+        return requireImpl().backend.secretPasswordLookupSync(...args);
+    },
+    secretPasswordStoreSync(...args) {
+        return requireImpl().backend.secretPasswordStoreSync(...args);
+    },
+    secretPasswordClearSync(...args) {
+        return requireImpl().backend.secretPasswordClearSync(...args);
+    },
+    secretPasswordFree(...args) {
+        requireImpl().backend.secretPasswordFree(...args);
+    },
+    listSecretRecords(service) {
+        const resolved = requireImpl().backend;
+        if (resolved.listSecretRecords === undefined)
+            throw new Error("Linux keyring enumeration is unavailable in this runtime.");
+        return resolved.listSecretRecords(service);
+    },
+    get gio() {
+        return requireImpl().backend.gio;
+    },
+};

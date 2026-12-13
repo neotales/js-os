@@ -49,44 +49,14 @@
         "default": "./esm/types.js"
       }
     },
-    "./ffi-deno": {
+    "./vael": {
       "import": {
-        "types": "./types/ffi_deno.d.ts",
-        "default": "./esm/ffi_deno.js"
+        "types": "./types/vael.d.ts",
+        "default": "./esm/vael.js"
       },
       "default": {
-        "types": "./types/ffi_deno.d.ts",
-        "default": "./esm/ffi_deno.js"
-      }
-    },
-    "./ffi-bun": {
-      "import": {
-        "types": "./types/bun_ffi.d.ts",
-        "default": "./esm/bun_ffi.js"
-      },
-      "default": {
-        "types": "./types/bun_ffi.d.ts",
-        "default": "./esm/bun_ffi.js"
-      }
-    },
-    "./ffi-node": {
-      "import": {
-        "types": "./types/ffi_node.d.ts",
-        "default": "./esm/ffi_node.js"
-      },
-      "default": {
-        "types": "./types/ffi_node.d.ts",
-        "default": "./esm/ffi_node.js"
-      }
-    },
-    "./ffi-txiki": {
-      "import": {
-        "types": "./types/ffi_txiki.d.ts",
-        "default": "./esm/ffi_txiki.js"
-      },
-      "default": {
-        "types": "./types/ffi_txiki.d.ts",
-        "default": "./esm/ffi_txiki.js"
+        "types": "./types/vael.d.ts",
+        "default": "./esm/vael.js"
       }
     }
   },

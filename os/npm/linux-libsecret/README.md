@@ -26,8 +26,8 @@ npx jsr add @neotales/linux-libsecret
 import { getSecretString, isAvailable, saveSecret } from "@neotales/linux-libsecret";
 
 if (isAvailable()) {
-  saveSecret("my-service", "my-account", "my-secret");
-  console.log(getSecretString("my-service", "my-account"));
+  await saveSecret("my-service", "my-account", "my-secret");
+  console.log(await getSecretString("my-service", "my-account"));
 }
 ```
 
@@ -51,7 +51,7 @@ import {
   isLinuxKeyringAvailable,
   Libsecret,
   LibsecretErrorHandle,
-} from "@neotales/linux-libsecret/ffi";
+} from "../ffi.ts"; // internal module, not a public entrypoint
 
 if (isLinuxKeyringAvailable()) {
   const schema = Libsecret.secretSchemaNew(
@@ -104,7 +104,7 @@ documented unavailable error. That is a fail-closed failure, not support.
 | browsers | ❌ | one ESM bundle; no libsecret FFI backend |
 | JerryScript | ❌ | no native FFI; the test build specializes the real `ffi.ts` by removing its top-level-await backend region, and the default backend throws unavailable |
 
-The `@neotales/linux-libsecret/ffi-txiki` entry point opens libsecret, GLib,
+The internal txiki module opens libsecret, GLib,
 GObject, and GIO when present, and exposes `open`, `isOpened`, and `close`. Its
 binding table is covered by mock tests on every lane. The Linux CI lane builds
 the pinned txiki.js 26.11.0 source and runs the suite; a published Linux binary

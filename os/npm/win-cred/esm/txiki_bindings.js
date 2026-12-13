@@ -11,7 +11,7 @@
  * @internal
  */
 import { stringToWide } from "./types.js";
-import { WIN_CRED_ERROR_NOT_FOUND, win32Failure } from "./win32.js";
+import { codeUnitsToString, retainAlive, WIN_CRED_ERROR_NOT_FOUND, win32Failure } from "./win32.js";
 /**
  * The `advapi32.dll` symbol table requested from `tjs:ffi`.
  *
@@ -57,7 +57,7 @@ function readWideString(ffi, pointer) {
             break;
         characters.push(low | (high << 8));
     }
-    return String.fromCharCode(...characters);
+    return codeUnitsToString(characters);
 }
 function readBytes(ffi, pointer, length) {
     if (pointer === null || length === 0)
@@ -146,15 +146,17 @@ export function createTxikiBackend(ffi) {
             const libs = ensure();
             const native = credentialBuffer(ffi, credential);
             const success = libs.advapi32.symbols.CredWriteW(native.buffer, flags);
-            void native.references;
+            retainAlive([native.buffer, ...native.references]);
             if (!success) {
-                throw new Error(`CredWriteW failed with Win32 error ${libs.kernel32.symbols.GetLastError()}`);
+                throw win32Failure("CredWriteW", libs.kernel32.symbols.GetLastError());
             }
         },
         read(targetName, type) {
             const libs = ensure();
             const out = new Uint8Array(8);
-            const success = libs.advapi32.symbols.CredReadW(stringToWide(targetName), type, 0, out);
+            const wide = stringToWide(targetName);
+            const success = libs.advapi32.symbols.CredReadW(wide, type, 0, out);
+            retainAlive([wide, out]);
             if (!success) {
                 const code = libs.kernel32.symbols.GetLastError();
                 if (code === WIN_CRED_ERROR_NOT_FOUND)
@@ -173,7 +175,10 @@ export function createTxikiBackend(ffi) {
         },
         delete(targetName, type) {
             const libs = ensure();
-            if (libs.advapi32.symbols.CredDeleteW(stringToWide(targetName), type, 0))
+            const wide = stringToWide(targetName);
+            const deleted = libs.advapi32.symbols.CredDeleteW(wide, type, 0);
+            retainAlive([wide]);
+            if (deleted)
                 return true;
             const code = libs.kernel32.symbols.GetLastError();
             if (code === WIN_CRED_ERROR_NOT_FOUND)

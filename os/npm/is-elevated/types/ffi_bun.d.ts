@@ -1,6 +1,9 @@
 /**
  * Implements native Windows elevation detection through Bun FFI.
  *
+ * `bun:ffi` is resolved synchronously through `process.getBuiltinModule` on
+ * first use, so importing this module never blocks or loads native code.
+ *
  * @module @neotales/is-elevated/ffi_bun
  * @internal
  */

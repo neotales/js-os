@@ -28,6 +28,16 @@
         "types": "./types/mod.d.ts",
         "default": "./esm/mod.js"
       }
+    },
+    "./vael": {
+      "import": {
+        "types": "./types/vael.d.ts",
+        "default": "./esm/vael.js"
+      },
+      "default": {
+        "types": "./types/vael.d.ts",
+        "default": "./esm/vael.js"
+      }
     }
   },
   "scripts": {},

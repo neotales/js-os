@@ -1,58 +1,66 @@
 /** Native Windows Credential Manager types and helpers. @module @neotales/win-cred/ffi */
 
 /** Windows Credential Manager credential types. */
-export enum CredType {
+export const CredType = {
   /** Generic application credential. */
-  GENERIC = 1,
+  GENERIC: 1,
   /** Domain password credential. */
-  DOMAIN_PASSWORD = 2,
+  DOMAIN_PASSWORD: 2,
   /** Domain certificate credential. */
-  DOMAIN_CERTIFICATE = 3,
+  DOMAIN_CERTIFICATE: 3,
   /** Domain credential visible to the user. */
-  DOMAIN_VISIBLE_PASSWORD = 4,
+  DOMAIN_VISIBLE_PASSWORD: 4,
   /** Generic certificate credential. */
-  GENERIC_CERTIFICATE = 5,
+  GENERIC_CERTIFICATE: 5,
   /** Extended domain credential. */
-  DOMAIN_EXTENDED = 6,
+  DOMAIN_EXTENDED: 6,
   /** Highest defined standard credential type. */
-  MAXIMUM = 7,
+  MAXIMUM: 7,
   /** Reserved range beginning after standard types. */
-  MAXIMUM_EX = MAXIMUM + 1000,
-}
+  MAXIMUM_EX: 1007,
+} as const;
+/** Union of {@linkcode CredType} values. */
+export type CredType = (typeof CredType)[keyof typeof CredType];
 
 /** Credential persistence scopes. */
-export enum CredPersist {
+export const CredPersist = {
   /** Retain the credential for the current logon session only. */
-  SESSION = 1,
+  SESSION: 1,
   /** Retain the credential on the local computer. */
-  LOCAL_MACHINE = 2,
+  LOCAL_MACHINE: 2,
   /** Retain the credential for the user across domain computers. */
-  ENTERPRISE = 3,
-}
+  ENTERPRISE: 3,
+} as const;
+/** Union of {@linkcode CredPersist} values. */
+export type CredPersist = (typeof CredPersist)[keyof typeof CredPersist];
 
 /** Flags accepted by Credential Manager writes. */
-export enum CredWriteFlags {
+export const CredWriteFlags = {
   /** Write all supplied fields. */
-  NONE = 0,
+  NONE: 0,
   /** Preserve the existing credential blob. */
-  PRESERVE_CREDENTIAL_BLOB = 1,
-}
+  PRESERVE_CREDENTIAL_BLOB: 1,
+} as const;
+/** Union of {@linkcode CredWriteFlags} values. */
+export type CredWriteFlags = (typeof CredWriteFlags)[keyof typeof CredWriteFlags];
 
 /** Flags accepted by Credential Manager enumeration. */
-export enum CredEnumerateFlags {
+export const CredEnumerateFlags = {
   /** Interpret the filter as a target-name pattern. */
-  NONE = 0,
+  NONE: 0,
   /** Enumerate every credential, ignoring the filter. */
-  ALL_CREDENTIALS = 1,
-}
+  ALL_CREDENTIALS: 1,
+} as const;
+/** Union of {@linkcode CredEnumerateFlags} values. */
+export type CredEnumerateFlags = (typeof CredEnumerateFlags)[keyof typeof CredEnumerateFlags];
 
 /** Native credential data returned by {@link WinCred}. */
 export interface Credential {
   /** Credential target name. */ targetName: string;
-  /** Credential type. */ type: CredType;
+  /** Credential type. */ type: number;
   /** Application comment. */ comment: string;
   /** Opaque credential bytes. */ credentialBlob: Uint8Array;
-  /** Credential persistence scope. */ persist: CredPersist;
+  /** Credential persistence scope. */ persist: number;
   /** Target alias. */ targetAlias: string;
   /** Associated user name. */ userName: string;
   /** Windows FILETIME write timestamp. */ lastWritten: bigint;
@@ -68,8 +76,20 @@ export interface SecretRecord {
 }
 
 /** Whether the current runtime is Windows. */
+function vaelPlatformIsWindows(): boolean {
+  const vael = (globalThis as { Vael?: { getBuiltInModule?: (s: string) => unknown } }).Vael;
+  if (typeof vael?.getBuiltInModule !== "function") return false;
+  try {
+    const os = vael.getBuiltInModule("vael:os") as { platform?: unknown } | undefined;
+    return os?.platform === "windows";
+  } catch {
+    return false;
+  }
+}
+
 export const WINDOWS = (typeof globalThis.Deno !== "undefined" && Deno.build.os === "windows") ||
   (typeof globalThis.process !== "undefined" && process.platform === "win32") ||
+  vaelPlatformIsWindows() ||
   (globalThis as { navigator?: { userAgentData?: { platform?: string } } })
     .navigator?.userAgentData?.platform === "Windows";
 
@@ -106,6 +126,8 @@ export function stringToWide(value: string): Uint8Array {
  * console.log(wideToString(stringToWide("credential")));
  * ```
  */
+const wideDecoder = new TextDecoder("utf-16le");
+
 export function wideToString(buffer: Uint8Array, byteLength = buffer.length): string {
   let end = byteLength;
   for (let index = 0; index < byteLength - 1; index += 2) {
@@ -114,7 +136,7 @@ export function wideToString(buffer: Uint8Array, byteLength = buffer.length): st
       break;
     }
   }
-  return new TextDecoder("utf-16le").decode(buffer.subarray(0, end));
+  return wideDecoder.decode(buffer.subarray(0, end));
 }
 
 /** Raw `CREDENTIALW` data used by runtime-specific FFI backends. */
@@ -179,4 +201,54 @@ export interface WinCredentials {
    * ```
    */
   enumerate(filter: string | null, flags: number): RawCredential[];
+}
+
+/** Credential persistence scope matching `vael:win32/cred`. */
+export type CredPersistence = "session" | "local-machine" | "enterprise";
+
+/**
+ * Target selector identifying a generic credential, either by explicit
+ * `targetName` or by `service` + `account` (stored as `"{service}/{account}"`).
+ */
+export interface CredTarget {
+  /** Explicit Credential Manager `TargetName` overriding `service`/`account`. */
+  targetName?: string;
+  /** Service namespace. */
+  service?: string;
+  /** Account identifier. */
+  account?: string;
+}
+
+/** Options for `saveSecret`, extending {@linkcode CredTarget}. */
+export interface SaveSecretOptions extends CredTarget {
+  /** Optional `UserName` metadata (defaults to `account`). */
+  userName?: string;
+  /** Optional comment metadata. */
+  comment?: string;
+  /** Persistence scope. Defaults to `"local-machine"`. */
+  persistence?: CredPersistence;
+}
+
+/** Metadata-only credential entry returned by `listSecrets` (never contains secret bytes). */
+export interface CredEntry {
+  /** Full Credential Manager `TargetName`. */
+  readonly targetName: string;
+  /** Parsed service prefix when `targetName` follows `"{service}/{account}"`. */
+  readonly service: string | null;
+  /** Parsed account suffix when `targetName` follows `"{service}/{account}"`. */
+  readonly account: string | null;
+  /** Stored `UserName` metadata field, or `null`. */
+  readonly userName: string | null;
+  /** Stored `Comment` metadata field, or `null`. */
+  readonly comment: string | null;
+  /** Credential persistence scope. */
+  readonly persistence: CredPersistence;
+  /** Last modification timestamp in Unix epoch milliseconds, or `null`. */
+  readonly lastWrittenUnixMs: number | null;
+}
+
+/** Full credential returned by `getSecret`, extending {@linkcode CredEntry} with secret bytes. */
+export interface CredSecret extends CredEntry {
+  /** Raw secret payload bytes (maximum 2,560 bytes). */
+  readonly secret: Uint8Array;
 }

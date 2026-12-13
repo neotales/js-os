@@ -1,88 +1,75 @@
-import type { SecretRecord } from "./types.js";
+import type { CredEntry, CredSecret, CredTarget, SaveSecretOptions } from "./types.js";
+export { WinCredError } from "./errors.js";
+export type { CredEntry, CredPersistence, CredSecret, CredTarget, SaveSecretOptions } from "./types.js";
+/** Maximum credential blob size enforced by Windows Credential Manager. */
+export declare const MAX_CREDENTIAL_BLOB_BYTES = 2560;
+/** Runtime forcing for the subpath entrypoints (`./bun`, `./vael`, …). */
+export type VaultRuntime = "auto" | "vael" | "bun" | "deno" | "node" | "txiki";
 /**
- * Reports whether a Credential Manager backend is available.
- * @returns `true` when secret operations can run.
+ * Builds the Credential Manager target name for `(service, account)`.
+ *
+ * Uses the `vael:win32/cred` convention `"{service}/{account}"` (the legacy
+ * `neotales:win-cred:v1:<base64url>` encoding is no longer written).
+ *
  * @example
  * ```ts
- * import { isAvailable } from "@neotales/win-cred";
+ * import { targetNameFor } from "@neotales/win-cred";
  *
- * console.log(isAvailable());
+ * console.log(targetNameFor("myapp", "token")); // "myapp/token"
  * ```
  */
-export declare function isAvailable(): boolean;
+export declare function targetNameFor(service: string, account: string): string;
 /**
- * Reads an opaque secret as bytes.
- * @param service Service namespace.
- * @param account Account identifier.
- * @returns Secret bytes, or `null` when missing.
- * @throws {RangeError} If service or account is empty.
- * @throws {Error} If Windows FFI is unavailable.
+ * Parses a `"{service}/{account}"` target name.
+ *
  * @example
  * ```ts
- * import { getSecret } from "@neotales/win-cred";
+ * import { parseCredTargetName } from "@neotales/win-cred";
  *
- * const secret = getSecret("service", "account");
+ * console.log(parseCredTargetName("myapp/token"));
  * ```
  */
-export declare function getSecret(service: string, account: string): Uint8Array | null;
+export declare function parseCredTargetName(targetName: string): {
+    service: string | null;
+    account: string | null;
+};
 /**
- * Reads a UTF-8 secret string.
- * @param service Service namespace.
- * @param account Account identifier.
- * @returns Decoded secret, or `null` when missing.
- * @throws {RangeError} If service or account is empty.
- * @throws {Error} If Windows FFI is unavailable.
- * @example
- * ```ts
- * import { getSecretString } from "@neotales/win-cred";
+ * Creates the vault API bound to a forced runtime backend.
  *
- * const secret = getSecretString("service", "account");
- * ```
+ * @internal
  */
-export declare function getSecretString(service: string, account: string): string | null;
-/**
- * Saves a UTF-8 string or opaque byte secret.
- * @param service Service namespace.
- * @param account Account identifier.
- * @param secret UTF-8 string or bytes to persist.
- * @returns Nothing.
- * @throws {RangeError} If service or account is empty.
- * @throws {Error} If Windows rejects the write or FFI is unavailable.
- * @example
- * ```ts
- * import { saveSecret } from "@neotales/win-cred";
- *
- * saveSecret("service", "account", "secret");
- * ```
- */
-export declare function saveSecret(service: string, account: string, secret: string | Uint8Array): void;
-/**
- * Lists secrets belonging to a service.
- * @param service Service namespace.
- * @returns Service records with opaque secret bytes.
- * @throws {RangeError} If service is empty.
- * @throws {Error} If Windows FFI is unavailable.
- * @example
- * ```ts
- * import { listSecrets } from "@neotales/win-cred";
- *
- * const secrets = listSecrets("service");
- * ```
- */
-export declare function listSecrets(service: string): SecretRecord[];
-/**
- * Removes a secret.
- * @param service Service namespace.
- * @param account Account identifier.
- * @returns Whether a stored secret was removed.
- * @throws {RangeError} If service or account is empty.
- * @throws {Error} If Windows FFI is unavailable.
- * @example
- * ```ts
- * import { removeSecret } from "@neotales/win-cred";
- *
- * removeSecret("service", "account");
- * ```
- */
-export declare function removeSecret(service: string, account: string): boolean;
+/** Public vault API returned by {@linkcode createVaultApi}. */
+export interface VaultApi {
+    isAvailable(): boolean;
+    getSecret(target: CredTarget | string, account?: string): Promise<CredSecret | null>;
+    getSecretSync(target: CredTarget | string, account?: string): CredSecret | null;
+    getSecretString(target: CredTarget | string, account?: string): Promise<string | null>;
+    getSecretStringSync(target: CredTarget | string, account?: string): string | null;
+    saveSecret(options: SaveSecretOptions, secret: string | Uint8Array): Promise<void>;
+    saveSecret(service: string, account: string, secret: string | Uint8Array, options?: SaveSecretOptions): Promise<void>;
+    saveSecretSync(options: SaveSecretOptions, secret: string | Uint8Array): void;
+    saveSecretSync(service: string, account: string, secret: string | Uint8Array, options?: SaveSecretOptions): void;
+    removeSecret(target: CredTarget | string, account?: string): Promise<boolean>;
+    removeSecretSync(target: CredTarget | string, account?: string): boolean;
+    listSecrets(service?: string): Promise<CredEntry[]>;
+    listSecretsSync(service?: string): CredEntry[];
+    listAccounts(service: string): Promise<string[]>;
+    listAccountsSync(service: string): string[];
+}
+export declare function createVaultApi(forced?: VaultRuntime): VaultApi;
+declare const api: VaultApi;
+export declare const isAvailable: typeof api.isAvailable;
+export declare const getSecret: typeof api.getSecret;
+export declare const getSecretSync: typeof api.getSecretSync;
+export declare const getSecretString: typeof api.getSecretString;
+export declare const getSecretStringSync: typeof api.getSecretStringSync;
+export declare const saveSecret: typeof api.saveSecret;
+export declare const saveSecretSync: typeof api.saveSecretSync;
+export declare const removeSecret: typeof api.removeSecret;
+export declare const removeSecretSync: typeof api.removeSecretSync;
+export declare const listSecrets: typeof api.listSecrets;
+export declare const listSecretsSync: typeof api.listSecretsSync;
+export declare const listAccounts: typeof api.listAccounts;
+export declare const listAccountsSync: typeof api.listAccountsSync;
+/** @deprecated Use `CredEntry` returned by `listSecrets`. Secret bytes are no longer exposed by listing. */
 export type { SecretRecord } from "./types.js";

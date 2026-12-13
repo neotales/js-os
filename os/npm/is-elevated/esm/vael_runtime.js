@@ -1,5 +1,18 @@
 /** @internal Selects only verified elevation APIs exposed by Vael's accessor. */
-export function vaelElevationMethod(getBuiltInModule, processHost) {
+/**
+ * Returns the Vael native elevation method when the Vael capability accessor
+ * explicitly grants `vael:os/user` (or, on Unix, `node:process` through Vael).
+ *
+ * Capability-denial rule: when a `getBuiltInModule` accessor is supplied, an
+ * `undefined` result is an explicit denial. The global `process` host is
+ * never consulted in that case, so a VaelJS native-only sandbox cannot be
+ * bypassed through `process.getBuiltinModule`. The `processHost` parameter is
+ * accepted only for source compatibility and is intentionally unused when
+ * `getBuiltInModule` is present.
+ */
+export function vaelElevationMethod(getBuiltInModule, _processHost) {
+    if (getBuiltInModule === undefined)
+        return undefined;
     const nativeOsUser = getBuiltInModule?.("vael:os/user");
     if (typeof nativeOsUser?.isElevated === "function")
         return () => nativeOsUser.isElevated.call(nativeOsUser);
@@ -9,10 +22,7 @@ export function vaelElevationMethod(getBuiltInModule, processHost) {
         nativeOs?.platform !== "aix" && nativeOs?.platform !== "solaris" &&
         nativeOs?.platform !== "illumos" && nativeOs?.platform !== "android")
         return undefined;
-    let nodeProcess = getBuiltInModule?.("node:process");
-    if (nodeProcess === undefined && typeof processHost?.getBuiltinModule === "function") {
-        nodeProcess = processHost.getBuiltinModule.call(processHost, "node:process");
-    }
+    const nodeProcess = getBuiltInModule?.("node:process");
     if (typeof nodeProcess?.geteuid === "function")
         return () => nodeProcess.geteuid.call(nodeProcess) === 0;
     return undefined;

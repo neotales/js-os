@@ -33,6 +33,18 @@ import {
 } from "./abi.ts";
 import { decodeUtf8 } from "./encoding.ts";
 
+let retainSink: readonly unknown[] = [];
+function retainAlive(owners: readonly unknown[]): void {
+  retainSink = owners;
+  let total = 0;
+  for (const owner of retainSink) {
+    if (owner instanceof Uint8Array) total += owner.byteLength;
+    else if (Array.isArray(owner)) total += owner.length;
+  }
+  if (total < 0) throw new Error("unreachable");
+}
+
+
 /** An opened `tjs:ffi` library. */
 export interface TxikiLibrary {
   /** The resolved FFI entry points, keyed by symbol name. */
@@ -292,7 +304,7 @@ export function createTxikiBackend(
       attributeType2,
       null,
     ) as TxikiPointer | null;
-    void owners;
+    retainAlive(owners);
     return pointer === null ? null : new SecretSchemaHandle(runtime, pointer);
   }
 
@@ -329,7 +341,7 @@ export function createTxikiBackend(
       owners[3],
       null,
     ) as TxikiPointer | null;
-    void owners;
+    retainAlive(owners);
     captureError(errorOut, errorStorage);
     if (pointer === null) return null;
     let text: string;
@@ -384,7 +396,7 @@ export function createTxikiBackend(
       owners[6],
       null,
     ) as number;
-    void owners;
+    retainAlive(owners);
     captureError(errorOut, errorStorage);
     return Boolean(stored);
   }
@@ -422,7 +434,7 @@ export function createTxikiBackend(
       owners[3],
       null,
     ) as number;
-    void owners;
+    retainAlive(owners);
     captureError(errorOut, errorStorage);
     return Boolean(cleared);
   }
@@ -496,22 +508,22 @@ export function createTxikiBackend(
     return ffi.read.ptr(node, 8);
   }
 
-  function listSecretRecords(service: string): SecretRecord[] {
+  function listSecretRecords(service?: string): SecretRecord[] {
     assertAbi();
     const width = verifiedWidth();
     const { libsecret, glib, gobject } = ensure();
     const errorStorage = new Uint8Array(8);
-    const owners = [cstr("service"), cstr(service)];
+    const owners = service === undefined ? [] : [cstr("service"), cstr(service)];
     const list = libsecret.symbols.secret_password_search_sync(
       schemaPointer(getListSchema()),
       2,
       null,
       errorStorage,
-      owners[0],
-      owners[1],
+      owners.length === 0 ? null : owners[0],
+      owners.length === 0 ? null : owners[1],
       null,
     ) as TxikiPointer | null;
-    void owners;
+    retainAlive(owners);
     const error = new LibsecretErrorHandle();
     prepareLibsecretError(error, runtime);
     captureError(error, errorStorage);
@@ -530,7 +542,13 @@ export function createTxikiBackend(
         try {
           const name = cstr("account");
           const account = glib.symbols.g_hash_table_lookup(attributes, name) as TxikiPointer | null;
-          void name;
+          retainAlive([name]);
+          const serviceName = cstr("service");
+          const serviceAttr = glib.symbols.g_hash_table_lookup(attributes, serviceName) as TxikiPointer | null;
+          retainAlive([serviceName]);
+          const recordService = serviceAttr !== null
+            ? decodeUtf8(readCString(serviceAttr), "service")
+            : (service ?? "");
           if (account === null) continue;
           const secretStorage = new Uint8Array(8);
           const value = libsecret.symbols.secret_retrievable_retrieve_secret_sync(
@@ -555,13 +573,13 @@ export function createTxikiBackend(
               if (length !== 0)
                 throw new Error("secret_value_get returned a null pointer with a non-zero length");
               records.push({
-                service,
+                service: recordService,
                 account: decodeUtf8(readCString(account), "account"),
                 secret: new Uint8Array(0),
               });
             } else {
               records.push({
-                service,
+                service: recordService,
                 account: decodeUtf8(readCString(account), "account"),
                 secret: copyExactBytes(length, (index) => ffi.read.u8(secret, index)),
               });

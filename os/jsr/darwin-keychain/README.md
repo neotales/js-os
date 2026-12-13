@@ -38,23 +38,24 @@ import {
 if (!isAvailable())
   throw new Error("Keychain FFI is unavailable");
 
-saveSecret("my-service", "token", "my-secret");
-saveSecret("my-service", "bytes", new Uint8Array([0, 255, 1]));
+await saveSecret("my-service", "token", "my-secret");
+await saveSecret("my-service", "bytes", new Uint8Array([0, 255, 1]));
 
-console.log(getSecretString("my-service", "token"));
-console.log(getSecret("my-service", "bytes"));
-console.log(listSecrets("my-service").map(({ account }) => account));
+console.log(await getSecretString("my-service", "token"));
+console.log(await getSecret("my-service", "bytes"));
+// listSecrets returns metadata only (no secret bytes):
+console.log((await listSecrets("my-service")).map(({ account }) => account));
 
-removeSecret("my-service", "token");
-removeSecret("my-service", "bytes");
+await removeSecret("my-service", "token");
+await removeSecret("my-service", "bytes");
 ```
 
-Services and accounts must be non-empty. The root API stores generic-password entries in the default macOS keychain and returns opaque bytes from `getSecret()` and `listSecrets()`.
+Services and accounts must be non-empty and must not contain NUL characters. The root API is async-first (matching `vael:darwin/keychain`) with `*Sync` counterparts for every operation. It stores generic-password entries in the default macOS keychain; `getSecret()` returns opaque bytes while `listSecrets()` returns metadata only. Runtime-specific entrypoints (`./vael`, `./bun`, `./deno`, `./node`, `./txiki`) bind one backend explicitly.
 
 ## Native API
 
 ```typescript
-import { isDarwinKeychainAvailable, Keychain } from "@neotales/darwin-keychain/ffi";
+// Internal module (not a public entrypoint): the public surface is the root API and the `./vael`/`./bun`/`./deno`/`./node`/`./txiki` subpaths.
 
 if (!isDarwinKeychainAvailable())
   throw new Error("Keychain FFI is unavailable");
@@ -83,7 +84,7 @@ try {
 | Export                                                                                     | Subpath                         | Description                                         |
 | ------------------------------------------------------------------------------------------ | ------------------------------- | --------------------------------------------------- |
 | `getSecret`, `getSecretString`, `saveSecret`, `removeSecret`, `listSecrets`, `isAvailable` | `@neotales/darwin-keychain`     | Uniform secret-store facade.                        |
-| `DarwinKeychain`, `Keychain`, `isDarwinKeychainAvailable`, `KeychainHandle`                | `@neotales/darwin-keychain/ffi` | Native generic-password and Security.framework API. |
+| `DarwinKeychain`, `Keychain`, `isDarwinKeychainAvailable`, `KeychainHandle`                | (internal) | Native generic-password and Security.framework API. |
 | `SecretRecord`                                                                             | `@neotales/darwin-keychain`     | Keychain list record type.                          |
 
 ## Runtime support
@@ -105,7 +106,7 @@ documented unavailable error. That is a fail-closed failure, not support.
 | browsers | ❌ | one ESM bundle; no Security.framework FFI backend |
 | JerryScript | ❌ | no native FFI; the test build specializes the real `ffi.ts` by removing its top-level-await backend region, and the default backend throws unavailable |
 
-The `@neotales/darwin-keychain/ffi-txiki` entry point opens Security.framework and
+The internal txiki module opens Security.framework and
 CoreFoundation eagerly and exposes `open`, `isOpened`, and `close`. Its binding
 table is covered by mock tests on every lane, including search/attribute error
 propagation and typed-array owner retention through the native search call. Native keychain calls require a

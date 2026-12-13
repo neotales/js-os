@@ -48,7 +48,6 @@ export type KeychainRuntime = "deno" | "node" | "bun" | "tjs" | "koffi";
  */
 export declare class KeychainHandle {
     #private;
-    readonly runtime: KeychainRuntime;
     /**
      * Creates a handle for a runtime-owned native reference.
      *
@@ -61,6 +60,8 @@ export declare class KeychainHandle {
      * const handle = new KeychainHandle("deno", 0n);
      * ```
      */
+    /** Runtime that owns this handle. */
+    readonly runtime: KeychainRuntime;
     constructor(runtime: KeychainRuntime, pointer: unknown);
     /**
      * Returns the private runtime-owned reference for FFI use.
@@ -130,7 +131,7 @@ export interface DarwinKeychainBackend {
      * DarwinKeychain.saveSecretBytes("service", "account", new Uint8Array([1]));
      * ```
      */
-    saveSecretBytes(service: string, account: string, secret: Uint8Array): void;
+    saveSecretBytes(service: string, account: string, secret: Uint8Array, options?: KeychainOptions): void;
     /**
      * Removes a generic-password secret.
      *
@@ -158,6 +159,11 @@ export interface DarwinKeychainBackend {
      * ```
      */
     listSecrets?: (service: string) => SecretRecord[];
+    /**
+     * Lists metadata-only items for a service without reading secret bytes,
+     * when the backend supports attribute-only enumeration.
+     */
+    listItems?: (service?: string) => KeychainItem[];
 }
 /**
  * Whether the current runtime is macOS.
@@ -171,3 +177,30 @@ export interface DarwinKeychainBackend {
  * ```
  */
 export declare const DARWIN: boolean;
+/**
+ * Optional Keychain item attributes matching `vael:darwin/keychain`.
+ */
+export interface KeychainOptions {
+    /** Human-readable item label (`kSecAttrLabel`). */
+    label?: string;
+    /** Optional item comment (`kSecAttrComment`). */
+    comment?: string;
+    /** Optional Keychain access group (`kSecAttrAccessGroup`). */
+    accessGroup?: string;
+}
+/**
+ * Keychain generic-password metadata returned by `listSecrets`
+ * (never contains secret bytes), matching `vael:darwin/keychain`.
+ */
+export interface KeychainItem {
+    /** Service attribute (`kSecAttrService`). */
+    readonly service: string;
+    /** Account attribute (`kSecAttrAccount`). */
+    readonly account: string;
+    /** Optional label (`kSecAttrLabel`), or `null` when unavailable. */
+    readonly label: string | null;
+    /** Optional comment (`kSecAttrComment`), or `null` when unavailable. */
+    readonly comment: string | null;
+    /** Optional access group (`kSecAttrAccessGroup`), or `null` when unavailable. */
+    readonly accessGroup: string | null;
+}

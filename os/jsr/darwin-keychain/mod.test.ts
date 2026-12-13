@@ -1,12 +1,12 @@
 import { deepStrictEqual as equal, ok } from "@neotales/assert";
 import { test } from "@neotales/test";
 import {
-  getSecret,
-  getSecretString,
+  getSecretStringSync,
+  getSecretSync,
   isAvailable,
-  listSecrets,
-  removeSecret,
-  saveSecret,
+  listSecretsSync,
+  removeSecretSync,
+  saveSecretSync,
 } from "./mod.ts";
 import { DarwinKeychain, isDarwinKeychainAvailable, Keychain } from "./ffi.ts";
 import { DARWIN } from "./types.ts";
@@ -60,19 +60,19 @@ test("darwin-keychain::native entry points defer unsupported errors", (t) => {
 test("darwin-keychain::unavailable root API throws on every platform", (t) => {
   if (isAvailable()) t.skip("the native Keychain backend is available");
   equal(isAvailable(), false);
-  expectError(() => getSecret("service", "account"), /macOS Keychain/);
-  expectError(() => getSecretString("service", "account"), /macOS Keychain/);
-  expectError(() => listSecrets("service"), /macOS Keychain/);
-  expectError(() => removeSecret("service", "account"), /macOS Keychain/);
-  expectError(() => saveSecret("service", "account", "secret"), /macOS Keychain/);
+  expectError(() => getSecretSync("service", "account"), /macOS Keychain/);
+  expectError(() => getSecretStringSync("service", "account"), /macOS Keychain/);
+  expectError(() => listSecretsSync("service"), /macOS Keychain/);
+  expectError(() => removeSecretSync("service", "account"), /macOS Keychain/);
+  expectError(() => saveSecretSync("service", "account", "secret"), /macOS Keychain/);
 });
 
 test("darwin-keychain::empty service and account are rejected on every platform", () => {
-  expectError(() => getSecret("", "account"), /service must not be empty/);
-  expectError(() => getSecret("service", ""), /account must not be empty/);
-  expectError(() => saveSecret("", "account", "secret"), /service must not be empty/);
-  expectError(() => removeSecret("service", ""), /account must not be empty/);
-  expectError(() => listSecrets(""), /service must not be empty/);
+  expectError(() => getSecretSync("", "account"), /service must not be empty/);
+  expectError(() => getSecretSync("service", ""), /account must not be empty/);
+  expectError(() => saveSecretSync("", "account", "secret"), /service must not be empty/);
+  expectError(() => removeSecretSync("service", ""), /account must not be empty/);
+  expectError(() => listSecretsSync(""), /service must not be empty/);
 });
 
 test("darwin-keychain::Deno without --allow-ffi reports Keychain as unavailable", (t) => {

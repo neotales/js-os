@@ -11,7 +11,14 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
+import { createTxikiBackend } from "./txiki_bindings.js";
+type Impl = ReturnType<typeof createTxikiBackend>;
+/**
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
+ *
+ * Zero top-level await: this module is inert until this async loader runs.
+ */
+export declare function loadTxikiBackendAsync(): Promise<Impl>;
 /**
  * Eagerly opens `advapi32.dll` through `tjs:ffi`.
  *
@@ -29,7 +36,7 @@ import "./_dnt.polyfills.js";
  * console.log("advapi32.dll is ready");
  * ```
  */
-export declare const open: () => void;
+export declare function open(): void;
 /**
  * Reports whether the backend currently holds an opened native library.
  *
@@ -43,7 +50,7 @@ export declare const open: () => void;
  * console.log(isOpened());
  * ```
  */
-export declare const isOpened: () => boolean;
+export declare function isOpened(): boolean;
 /**
  * Unloads `advapi32.dll` so a later {@linkcode open} starts from a clean state.
  * Safe to call when the backend was never opened. Open registry keys must be
@@ -56,7 +63,7 @@ export declare const isOpened: () => boolean;
  * close();
  * ```
  */
-export declare const close: () => void;
+export declare function close(): void;
 /**
  * The txiki.js implementation of the {@linkcode RegistryBackend} contract,
  * backed by `advapi32.dll`. The library opens lazily on the first call; use
@@ -78,4 +85,5 @@ export declare const close: () => void;
  * }
  * ```
  */
-export declare const backend: import("./types.js").RegistryBackend;
+export declare const backend: Impl["backend"];
+export {};

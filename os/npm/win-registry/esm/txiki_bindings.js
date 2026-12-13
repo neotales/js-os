@@ -102,7 +102,7 @@ export function createTxikiBackend(ffi, width = pointerWidth(undefined)) {
             const resultBuf = new Uint8Array(8);
             const code = status(fns().RegOpenKeyExW(handle(hkey), stringToWide(subKey), 0, access, resultBuf));
             if (code !== ERROR_SUCCESS) {
-                throw new RegistryError(`RegOpenKeyExW failed for "${subKey}" with error code ${code}`);
+                throw RegistryError.fromStatus("RegOpenKeyExW", code);
             }
             return readU64(resultBuf);
         },

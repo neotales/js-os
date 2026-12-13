@@ -8,26 +8,21 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import type { DarwinKeychainBackend } from "./types.js";
 /**
- * Eagerly opens Security.framework and CoreFoundation through `tjs:ffi`.
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
  *
- * @throws {Error} If a framework cannot be loaded.
+ * Zero top-level await: this module is inert until this async loader runs.
  */
-export declare const open: () => void;
-/**
- * Reports whether the backend currently holds opened frameworks.
- *
- * @returns `true` after a successful {@link open} or lazy load and before {@link close}.
- */
-export declare const isOpened: () => boolean;
-/**
- * Unloads both frameworks so a later {@link open} starts from a clean state.
- */
-export declare const close: () => void;
+export declare function loadTxikiBackendAsync(): Promise<DarwinKeychainBackend>;
+/** Eagerly opens Security.framework and CoreFoundation through `tjs:ffi`. */
+export declare function open(): void;
+/** Reports whether the backend currently holds opened frameworks. */
+export declare function isOpened(): boolean;
+/** Unloads both frameworks so a later {@link open} starts from a clean state. */
+export declare function close(): void;
 /**
  * The txiki.js implementation of the {@link DarwinKeychainBackend} contract,
- * backed by Security.framework. The frameworks open lazily on the first call.
+ * backed by Security.framework. Load it with {@link loadTxikiBackendAsync}.
  */
 export declare const backend: DarwinKeychainBackend;

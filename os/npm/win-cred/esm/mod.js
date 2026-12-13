@@ -1,15 +1,19 @@
 /**
  * Windows Credential Manager secret storage.
  *
+ * Async-first API matching `vael:win32/cred`, with `*Sync` counterparts.
+ * Targets use the `"{service}/{account}"` naming convention.
+ * `listSecrets` returns metadata only — secret bytes are never exposed.
+ *
  * @example Usage
  * ```ts
  * import { getSecretString, saveSecret } from "@neotales/win-cred";
  *
- * saveSecret("myapp", "token", "secret");
- * console.log(getSecretString("myapp", "token"));
+ * await saveSecret("myapp", "token", "secret");
+ * console.log(await getSecretString("myapp", "token"));
  * ```
  *
  * @module
  */
 import "./_dnt.polyfills.js";
-export { getSecret, getSecretString, isAvailable, listSecrets, removeSecret, saveSecret, } from "./vault.js";
+export { getSecret, getSecretString, getSecretStringSync, getSecretSync, isAvailable, listAccounts, listAccountsSync, listSecrets, listSecretsSync, MAX_CREDENTIAL_BLOB_BYTES, parseCredTargetName, removeSecret, removeSecretSync, saveSecret, saveSecretSync, targetNameFor, WinCredError, } from "./vault.js";

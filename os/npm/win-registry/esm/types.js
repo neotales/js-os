@@ -329,29 +329,54 @@ export function multiStringToWide(arr) {
  * @throws Error If the registry root is unknown.
  */
 export function parseRegistryPath(path) {
+    if (typeof path !== "string") {
+        throw new TypeError("Registry path must be a string.");
+    }
+    if (path.includes("\0")) {
+        throw new TypeError("Registry path must not contain a NUL character.");
+    }
     const sep = path.indexOf("\\");
     const root = sep === -1 ? path : path.slice(0, sep);
     const subKey = sep === -1 ? "" : path.slice(sep + 1);
     switch (root.toUpperCase()) {
         case "HKEY_CLASSES_ROOT":
         case "HKCR":
-            return { hkey: HKEY_CLASSES_ROOT, subKey };
+            return { hkey: HKEY_CLASSES_ROOT, subKey, root: "HKCR", subkey: subKey };
         case "HKEY_CURRENT_USER":
         case "HKCU":
-            return { hkey: HKEY_CURRENT_USER, subKey };
+            return { hkey: HKEY_CURRENT_USER, subKey, root: "HKCU", subkey: subKey };
         case "HKEY_LOCAL_MACHINE":
         case "HKLM":
-            return { hkey: HKEY_LOCAL_MACHINE, subKey };
+            return { hkey: HKEY_LOCAL_MACHINE, subKey, root: "HKLM", subkey: subKey };
         case "HKEY_USERS":
         case "HKU":
-            return { hkey: HKEY_USERS, subKey };
+            return { hkey: HKEY_USERS, subKey, root: "HKU", subkey: subKey };
         case "HKEY_PERFORMANCE_DATA":
         case "HKPD":
-            return { hkey: HKEY_PERFORMANCE_DATA, subKey };
+            return { hkey: HKEY_PERFORMANCE_DATA, subKey, root: "HKPD", subkey: subKey };
         case "HKEY_CURRENT_CONFIG":
         case "HKCC":
-            return { hkey: HKEY_CURRENT_CONFIG, subKey };
+            return { hkey: HKEY_CURRENT_CONFIG, subKey, root: "HKCC", subkey: subKey };
         default:
-            throw new RegistryError(`Unknown registry root key: ${root}`);
+            throw new RegistryError(`Unknown registry root key: ${root}`, {
+                code: "VAEL_WIN32_INVALID_ARGUMENT",
+            });
+    }
+}
+/**
+ * Rejects NUL bytes and non-strings in registry key/value names.
+ *
+ * @param label Value name used in the error.
+ * @param value Candidate name.
+ * @throws {TypeError} When `value` is not a string or contains NUL.
+ *
+ * @internal
+ */
+export function assertRegistryName(label, value) {
+    if (typeof value !== "string") {
+        throw new TypeError(`${label} must be a string.`);
+    }
+    if (value.includes("\0")) {
+        throw new TypeError(`${label} must not contain a NUL character.`);
     }
 }

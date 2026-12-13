@@ -25,7 +25,6 @@ import {
   stringToWide,
   wideToString,
 } from "./types.ts";
-import { createRequire } from "node:module";
 
 /** Minimal shape of the `node:ffi` module surface used by this backend. */
 interface NodeFfiModule {
@@ -61,9 +60,13 @@ interface NodeFfiLibrary {
  */
 function loadNodeFfi(): NodeFfiModule {
   const specifier = "node:ffi";
-  const require = createRequire(import.meta.url);
+  const proc = (globalThis as { process?: { getBuiltinModule?: (s: string) => unknown } }).process;
+  const nodeModule = proc?.getBuiltinModule?.("node:module") as
+    | { createRequire?: (url: string) => (id: string) => unknown }
+    | undefined;
+  const require = nodeModule?.createRequire?.(import.meta.url);
   try {
-    const ffi = require(specifier) as Partial<NodeFfiModule> | undefined | null;
+    const ffi = (proc?.getBuiltinModule?.(specifier) ?? require?.(specifier)) as Partial<NodeFfiModule> | undefined | null;
 
     if (!ffi || typeof ffi.dlopen !== "function") {
       throw new TypeError("module does not expose dlopen");
@@ -328,9 +331,7 @@ export const backend: RegistryBackend = {
     );
 
     if (status !== ERROR_SUCCESS) {
-      throw new RegistryError(
-        `RegOpenKeyExW failed for "${subKey}" with error code ${status}`,
-      );
+      throw RegistryError.fromStatus("RegOpenKeyExW", status);
     }
 
     return readU64(resultBuf);
@@ -390,8 +391,11 @@ export const backend: RegistryBackend = {
    * @param subKey The relative subkey path.
    * @returns A Windows status code where `0` means success.
    */
-  deleteKey(hkey, subKey) {
-    return toStatus(fns().RegDeleteKeyW(hkeyPtr(hkey), stringToWide(subKey)));
+deleteKey(hkey, subKey) {
+    const wide = stringToWide(subKey);
+    const status = toStatus(fns().RegDeleteKeyW(hkeyPtr(hkey), wide));
+    if (wide.byteLength < 0) throw new RegistryError("unreachable");
+    return status;
   },
 
   /**
@@ -402,7 +406,10 @@ export const backend: RegistryBackend = {
    * @returns A Windows status code where `0` means success.
    */
   deleteValue(hkey, valueName) {
-    return toStatus(fns().RegDeleteValueW(hkeyPtr(hkey), stringToWide(valueName)));
+    const wide = stringToWide(valueName);
+    const status = toStatus(fns().RegDeleteValueW(hkeyPtr(hkey), wide));
+    if (wide.byteLength < 0) throw new RegistryError("unreachable");
+    return status;
   },
 
   /**

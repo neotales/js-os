@@ -38,13 +38,13 @@ documented unavailable error. That is a fail-closed failure, not support.
 | txiki.js | ✅ | one ESM bundle, run with `tjs run`; Windows only, uses `tjs:ffi` |
 | ClearScript | ❌ | TypeScript graph; no Credential Manager FFI backend |
 | browsers | ❌ | one ESM bundle; no Credential Manager FFI backend |
-| JerryScript | ❌ | no native FFI; the test build specializes the real `ffi.ts` by removing its top-level-await backend region, and the default backend throws unavailable |
+| JerryScript | ❌ | no native FFI; modules are zero-TLA and lazy, so import succeeds and operations throw a coded unavailable error |
 
 Runtime constraints are listed in [Runtime support](#runtime-support) above.
 
 ## Secret Store API
 
-The package root stores opaque secrets by service and account. `getSecret()` returns bytes and `getSecretString()` decodes UTF-8.
+The package root stores opaque secrets by service and account (Credential Manager target `"{service}/{account}"`, matching `vael:win32/cred`). The API is async-first with `*Sync` counterparts: `getSecret()` returns a `CredSecret` (metadata plus secret bytes) and `getSecretString()` decodes UTF-8. `listSecrets()` returns metadata only.
 
 ```ts
 import {
@@ -59,22 +59,22 @@ import {
 if (!isAvailable())
   throw new Error("Credential Manager FFI is unavailable");
 
-saveSecret("myapp", "token", "secret");
-saveSecret("myapp", "key", new Uint8Array([0, 255, 1]));
+await saveSecret("myapp", "token", "secret");
+await saveSecret("myapp", "key", new Uint8Array([0, 255, 1]));
 
-console.log(getSecretString("myapp", "token"));
-console.log(getSecret("myapp", "key"));
-console.log(listSecrets("myapp").map(({ account }) => account));
+console.log(await getSecretString("myapp", "token"));
+console.log((await getSecret("myapp", "key"))?.secret);
+console.log((await listSecrets("myapp")).map(({ account }) => account));
 
-removeSecret("myapp", "token");
-removeSecret("myapp", "key");
+await removeSecret("myapp", "token");
+await removeSecret("myapp", "key");
 ```
 
-Services and accounts must be non-empty. The root API encodes them into an internal Credential Manager target name, so it lists only records created through this API.
+Services and accounts must be non-empty and must not contain NUL characters. Secrets are capped at 2,560 bytes (`RangeError`). Credentials written by older releases under the `neotales:win-cred:v1:<base64url>` target prefix are not listed or read by the new API; re-save them once under the new `"{service}/{account}"` names. Runtime-specific entrypoints (`./vael`, `./bun`, `./deno`, `./node`, `./txiki`) bind one backend explicitly.
 
 ## Native API
 
-`@neotales/win-cred/ffi` exposes raw Credential Manager operations for callers that need native target names, credential types, persistence scopes, or raw credential blobs. Unlike the root API, `WinCred` does not namespace targets. It is safe to import on unsupported runtimes; call `isWinCredAvailable()` before invoking it.
+The internal `ffi.ts` module exposes raw Credential Manager operations for callers that need native target names, credential types, persistence scopes, or raw credential blobs. Unlike the root API, `WinCred` does not namespace targets. It is safe to import on unsupported runtimes; call `isWinCredAvailable()` before invoking it.
 
 ```ts
 import {
@@ -84,7 +84,7 @@ import {
   CredWriteFlags,
   isWinCredAvailable,
   WinCred,
-} from "jsr:@neotales/win-cred/ffi";
+} from "../ffi.ts"; // internal module, not a public entrypoint
 
 if (!isWinCredAvailable())
   throw new Error("Credential Manager FFI is unavailable");
@@ -126,7 +126,7 @@ Node.js requires Node 26 or later with `--experimental-ffi`.
 
 Bun uses `bun:ffi` and loads `advapi32.dll`.
 
-txiki.js uses `tjs:ffi`. The public `@neotales/win-cred/ffi-txiki` entry point opens
+txiki.js uses `tjs:ffi`. The internal txiki module opens
 `advapi32.dll` and `kernel32.dll` eagerly, exposes `open`, `isOpened`, and
 `close`, and the binding table is covered by mock tests on every lane. Native
 calls require a Windows host; the Windows CI leg runs a read-only missing-target

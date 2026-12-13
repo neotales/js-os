@@ -39,9 +39,11 @@ export function readRegistryValue(call, initialSize = 4096, maxRetries = 24, max
         const status = call(data, type, size);
         const written = readU32(size);
         if (status === ERROR_SUCCESS) {
+            // Copy the exact slice: a subarray would pin the retry-grown capacity
+            // buffer for the lifetime of the returned value.
             return {
                 type: readU32(type),
-                data: data.subarray(0, Math.min(written, data.length)),
+                data: data.slice(0, Math.min(written, data.length)),
             };
         }
         if (status === ERROR_FILE_NOT_FOUND) {

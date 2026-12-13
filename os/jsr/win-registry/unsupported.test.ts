@@ -1,5 +1,6 @@
 import { ok } from "@neotales/assert";
 import { test } from "@neotales/test";
+import { equal } from "@neotales/assert";
 import {
   isRegistryAvailable,
   Registry,
@@ -39,8 +40,6 @@ test("default registry backend throws for every operation when unsupported", (t)
   const key = Registry.HKCU;
   const keyOperations: Array<[string, () => unknown]> = [
     ["key.unwrap", () => key.unwrap()],
-    ["key.close", () => key.close()],
-    ["key[Symbol.dispose]", () => key[Symbol.dispose]()],
     ["key.openKey", () => key.openKey("Software")],
     ["key.createKey", () => key.createKey("Software\\MyApp")],
     ["key.deleteKey", () => key.deleteKey("Software\\MyApp")],
@@ -65,4 +64,17 @@ test("default registry backend throws for every operation when unsupported", (t)
   for (const [name, operation] of keyOperations) {
     expectUnsupported(name, operation);
   }
+});
+
+test("predefined key close is idempotent and never throws when unsupported", (t) => {
+  if (isRegistryAvailable()) {
+    t.skip("a registry backend is available on this host");
+    return;
+  }
+  const key = Registry.HKCU;
+  key.close();
+  key.close();
+  key[Symbol.dispose]();
+  // Predefined roots are never reported closed (closing is a no-op).
+  equal(key.closed, false);
 });

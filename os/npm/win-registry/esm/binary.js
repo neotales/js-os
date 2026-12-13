@@ -47,3 +47,53 @@ export function readU64(buf, offset = 0) {
     const hi = BigInt(readU32(buf, offset + 4));
     return (hi << 32n) | lo;
 }
+/** Writes a little-endian unsigned 64-bit integer into a buffer. */
+export function writeU64(buf, value, offset = 0) {
+    writeU32(buf, Number(value & 0xffffffffn), offset);
+    writeU32(buf, Number((value >> 32n) & 0xffffffffn), offset + 4);
+}
+/**
+ * Reads a `REG_DWORD` payload as an unsigned 32-bit number.
+ *
+ * @param data Raw value bytes.
+ * @param bigEndian Whether the payload is `REG_DWORD_BIG_ENDIAN`.
+ * @returns The unsigned value in `0..0xFFFFFFFF`.
+ * @throws {RangeError} When fewer than four bytes are present.
+ */
+export function dwordFromBytes(data, bigEndian = false) {
+    if (data.length < 4) {
+        throw new RangeError(`REG_DWORD value must be at least 4 bytes, got ${data.length}`);
+    }
+    if (bigEndian) {
+        return ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]) >>> 0;
+    }
+    return readU32(data, 0);
+}
+/**
+ * Reads a `REG_QWORD` payload as an unsigned 64-bit bigint.
+ *
+ * @param data Raw value bytes.
+ * @returns The unsigned value in `0n..0xFFFFFFFFFFFFFFFFn`.
+ * @throws {RangeError} When fewer than eight bytes are present.
+ */
+export function qwordFromBytes(data) {
+    if (data.length < 8) {
+        throw new RangeError(`REG_QWORD value must be at least 8 bytes, got ${data.length}`);
+    }
+    return readU64(data, 0);
+}
+/** Windows FILETIME epoch (1601-01-01) offset from the Unix epoch, in milliseconds. */
+export const FILETIME_UNIX_EPOCH_MS = 11644473600000;
+/**
+ * Converts a Windows FILETIME tick count to Unix epoch milliseconds.
+ *
+ * @param ticks FILETIME 100-ns intervals since 1601-01-01.
+ * @returns Unix epoch milliseconds, or `null` for a zero timestamp.
+ */
+export function fileTimeToUnixMs(ticks) {
+    const value = typeof ticks === "bigint" ? ticks : BigInt(Math.trunc(ticks));
+    if (value === 0n)
+        return null;
+    const ms = Number(value / 10000n) - FILETIME_UNIX_EPOCH_MS;
+    return Number.isFinite(ms) ? ms : null;
+}

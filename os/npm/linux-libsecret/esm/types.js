@@ -162,6 +162,18 @@ export class SecretPasswordHandle {
         return __classPrivateFieldGet(this, _SecretPasswordHandle_text, "f");
     }
     /**
+     * Drops the retained password text.
+     *
+     * Callers that have copied the text into their own buffer should invoke
+     * this before releasing the native handle so the JS string is not kept
+     * alive by the handle afterwards.
+     *
+     * @internal
+     */
+    forgetText() {
+        __classPrivateFieldSet(this, _SecretPasswordHandle_text, "", "f");
+    }
+    /**
      * Returns the native reference for the owning FFI implementation.
      *
      * @returns The runtime-specific native password pointer.

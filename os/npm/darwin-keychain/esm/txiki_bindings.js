@@ -11,6 +11,19 @@
  * @internal
  */
 import { retaining } from "./retain.js";
+let retainSink = [];
+function retainAlive(owners) {
+    retainSink = owners;
+    let total = 0;
+    for (const owner of retainSink) {
+        if (owner instanceof Uint8Array)
+            total += owner.byteLength;
+        else if (Array.isArray(owner))
+            total += owner.length;
+    }
+    if (total < 0)
+        throw new Error("unreachable");
+}
 /** The Security.framework symbols requested from `tjs:ffi`. */
 export const TXIKI_SECURITY_SYMBOLS = {
     SecKeychainFindGenericPassword: {
@@ -226,7 +239,7 @@ export function createTxikiKeychainBackend(ffi) {
             const owners = serviceAttributes(service);
             const search = new Uint8Array(8);
             const status = sec.symbols.SecKeychainSearchCreateFromAttributes(null, ITEM_CLASS_GENERIC_PASSWORD, owners.list, search);
-            void owners;
+            retainAlive([owners.serviceBytes, owners.attribute, owners.list]);
             if (status === ERR_ITEM_NOT_FOUND)
                 return [];
             check(status, "SecKeychainSearchCreateFromAttributes");

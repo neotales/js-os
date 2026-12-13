@@ -1,6 +1,10 @@
 /**
  * Implements native Windows elevation detection through Node.js FFI.
  *
+ * `node:ffi` is resolved lazily (no static `node:*` import, so browsers and
+ * bundlers never fail resolving this module) and native libraries open on
+ * first use only.
+ *
  * @module @neotales/is-elevated/ffi_node
  * @internal
  */

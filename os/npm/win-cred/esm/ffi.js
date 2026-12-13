@@ -1,74 +1,143 @@
 /** Native Windows Credential Manager API. @module @neotales/win-cred/ffi */
-import "./_dnt.polyfills.js";
 import { WINDOWS } from "./types.js";
-let unavailableReason = "Windows Credential API is only available on Windows for the Node.js, Deno, Bun, and txiki.js runtimes.";
+import { backend as bunBackend } from "./ffi_bun.js";
+import { backend as denoBackend } from "./ffi_deno.js";
+import { backend as nodeBackend } from "./ffi_node.js";
+import { WinCredError } from "./errors.js";
+export { WinCredError } from "./errors.js";
+let unavailableReason = WINDOWS
+    ? "Windows Credential API backend is unavailable in this runtime."
+    : "Windows Credential API is only available on Windows for the Node.js, Deno, Bun, and txiki.js runtimes.";
+function unavailable() {
+    throw new WinCredError(WINDOWS ? "VAEL_WIN32_SYSTEM" : "VAEL_UNSUPPORTED_PLATFORM", unavailableReason);
+}
 const unavailableWinCred = {
     write() {
-        throw new Error(unavailableReason);
+        unavailable();
     },
     read() {
-        throw new Error(unavailableReason);
+        return unavailable();
     },
     delete() {
-        throw new Error(unavailableReason);
+        return unavailable();
     },
     enumerate() {
-        throw new Error(unavailableReason);
+        return unavailable();
     },
 };
 let WinCred = unavailableWinCred;
-let available = false;
-// #region win-cred-runtime-backend
-// Guarded: the dynamic imports are not evaluated on a runtime that is not
-// Windows, so no native module loads there. The JerryScript build removes this
-// region because its IIFE bundle cannot parse top-level await.
-if (WINDOWS) {
+let backendLoaded = false;
+let backendPromise;
+function vaelGetter() {
+    const vael = globalThis.Vael;
+    return typeof vael?.getBuiltInModule === "function"
+        ? (specifier) => vael.getBuiltInModule(specifier)
+        : undefined;
+}
+function hasNodeFfiHost() {
+    if (vaelGetter() !== undefined)
+        return false;
+    if (typeof globalThis.WebSocketPair === "function")
+        return false;
+    const proc = globalThis.process;
+    if (typeof proc?.getBuiltinModule !== "function")
+        return false;
     try {
-        if ("Deno" in globalThis)
-            WinCred = (await import("./ffi_deno.js")).backend;
-        else if ("Bun" in globalThis)
-            WinCred = (await import("./ffi_bun.js")).backend;
-        else if ("tjs" in globalThis) {
-            const ffi = await import("./ffi_txiki.js");
-            // tjs:ffi opens libraries lazily. Probe the real load before claiming
-            // availability, without touching a credential.
-            ffi.open();
-            WinCred = ffi.backend;
-        }
-        else if (typeof globalThis.process?.getBuiltinModule === "function")
-            WinCred = (await import("./ffi_node.js")).backend;
-        else
-            throw new Error("No Credential Manager FFI backend for this runtime.");
-        available = true;
+        return typeof proc.getBuiltinModule("node:module")?.createRequire === "function";
     }
-    catch (error) {
-        unavailableReason = error instanceof Error ? error.message : String(error);
+    catch {
+        return false;
     }
 }
-// #endregion win-cred-runtime-backend
+/**
+ * Loads (once) and returns the synchronous Credential Manager backend.
+ *
+ * @throws {WinCredError} When no synchronous backend is available. Under
+ *   VaelJS the vault uses the guarded `vael:win32/cred` module instead and
+ *   `process.getBuiltinModule` is never consulted.
+ * @internal
+ */
+export function getWinCredBackendSync() {
+    if (backendLoaded)
+        return WinCred;
+    if (vaelGetter() !== undefined) {
+        throw new WinCredError("VAEL_UNSUPPORTED_RUNTIME", "Under VaelJS use the guarded vael:win32/cred module (vault layer); FFI backends are not loaded.");
+    }
+    if (!WINDOWS)
+        unavailable();
+    try {
+        if ("Deno" in globalThis)
+            WinCred = denoBackend;
+        else if ("Bun" in globalThis)
+            WinCred = bunBackend;
+        else if ("tjs" in globalThis) {
+            throw new WinCredError("VAEL_UNSUPPORTED_RUNTIME", "txiki.js FFI is async-only: use the async vault API instead of the *Sync methods.");
+        }
+        else if (hasNodeFfiHost())
+            WinCred = nodeBackend;
+        else {
+            throw new WinCredError("VAEL_UNSUPPORTED_RUNTIME", "No Credential Manager FFI backend for this runtime. Use Deno with --allow-ffi, Bun, or Node.js >= 26 with --experimental-ffi.");
+        }
+        backendLoaded = true;
+        return WinCred;
+    }
+    catch (error) {
+        if (error instanceof WinCredError)
+            throw error;
+        unavailableReason = error instanceof Error ? error.message : String(error);
+        throw new WinCredError("VAEL_WIN32_SYSTEM", unavailableReason, { cause: error });
+    }
+}
+/**
+ * Loads (once) and returns the Credential Manager backend, importing the
+ * txiki.js backend dynamically under txiki.js.
+ *
+ * @internal
+ */
+export async function getWinCredBackendAsync() {
+    if (backendLoaded)
+        return WinCred;
+    backendPromise ??= (async () => {
+        if ("tjs" in globalThis && vaelGetter() === undefined && WINDOWS) {
+            const ffi = await import("./ffi_txiki.js");
+            await ffi.loadTxikiBackendAsync();
+            ffi.open();
+            WinCred = ffi.backend;
+            backendLoaded = true;
+            return WinCred;
+        }
+        return getWinCredBackendSync();
+    })();
+    try {
+        return await backendPromise;
+    }
+    catch (error) {
+        backendPromise = undefined;
+        throw error;
+    }
+}
 /**
  * Reports whether the native backend loaded successfully.
- * @returns `true` when {@link WinCred} operations are available.
- * @example
- * ```ts
- * import { isWinCredAvailable } from "@neotales/win-cred/ffi";
  *
- * console.log(isWinCredAvailable());
- * ```
+ * Probing is lazy (first call) and performs one read-only probe lookup.
  */
 export function isWinCredAvailable() {
-    return available;
+    try {
+        const resolved = getWinCredBackendSync();
+        resolved.read("__neotales_probe__", 1);
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 /**
  * Returns the reason a Credential Manager backend could not load.
  *
- * The root API uses it so unsupported platforms throw the documented error
- * before encoding a target name. It never reads a credential.
- *
  * @returns An error carrying the load or platform reason.
  */
 export function winCredUnavailableError() {
-    return new Error(unavailableReason);
+    return new WinCredError(WINDOWS ? "VAEL_WIN32_SYSTEM" : "VAEL_UNSUPPORTED_PLATFORM", unavailableReason);
 }
 /** Raw Windows Credential Manager operations that throw when unavailable. */
 export { WinCred };

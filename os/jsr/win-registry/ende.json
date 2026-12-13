@@ -7,10 +7,7 @@
     ".": "./mod.ts",
     "./registry": "./registry.ts",
     "./types": "./types.ts",
-    "./ffi-deno": "./ffi_deno.ts",
-    "./ffi-bun": "./bun_ffi.ts",
-    "./ffi-node": "./ffi_node.ts",
-    "./ffi-txiki": "./ffi_txiki.ts"
+    "./vael": "./vael.ts"
   },
   "repository": {
     "type": "git",

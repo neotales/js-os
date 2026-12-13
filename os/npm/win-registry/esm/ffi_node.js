@@ -13,13 +13,11 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import { RegistryError } from "./registry_error.js";
 import { readU32, readU64, writeU32 } from "./binary.js";
 import { hkeyToNative, pointerWidth } from "./hkey.js";
 import { readRegistryValue } from "./query_value.js";
 import { ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, stringToWide, wideToString, } from "./types.js";
-import { createRequire } from "node:module";
 /**
  * Imports `node:ffi` through a variable specifier via `createRequire` so the
  * module is never statically resolved by runtimes or tools that lack support
@@ -34,9 +32,11 @@ import { createRequire } from "node:module";
  */
 function loadNodeFfi() {
     const specifier = "node:ffi";
-    const require = createRequire(globalThis[Symbol.for("import-meta-ponyfill-esmodule")](import.meta).url);
+    const proc = globalThis.process;
+    const nodeModule = proc?.getBuiltinModule?.("node:module");
+    const require = nodeModule?.createRequire?.(globalThis[Symbol.for("import-meta-ponyfill-esmodule")](import.meta).url);
     try {
-        const ffi = require(specifier);
+        const ffi = (proc?.getBuiltinModule?.(specifier) ?? require?.(specifier));
         if (!ffi || typeof ffi.dlopen !== "function") {
             throw new TypeError("module does not expose dlopen");
         }
@@ -280,7 +280,7 @@ export const backend = {
         const resultBuf = new Uint8Array(8);
         const status = toStatus(fns().RegOpenKeyExW(hkeyPtr(hkey), wSubKey, 0, access, resultBuf));
         if (status !== ERROR_SUCCESS) {
-            throw new RegistryError(`RegOpenKeyExW failed for "${subKey}" with error code ${status}`);
+            throw RegistryError.fromStatus("RegOpenKeyExW", status);
         }
         return readU64(resultBuf);
     },
@@ -322,7 +322,11 @@ export const backend = {
      * @returns A Windows status code where `0` means success.
      */
     deleteKey(hkey, subKey) {
-        return toStatus(fns().RegDeleteKeyW(hkeyPtr(hkey), stringToWide(subKey)));
+        const wide = stringToWide(subKey);
+        const status = toStatus(fns().RegDeleteKeyW(hkeyPtr(hkey), wide));
+        if (wide.byteLength < 0)
+            throw new RegistryError("unreachable");
+        return status;
     },
     /**
      * Deletes a value.
@@ -332,7 +336,11 @@ export const backend = {
      * @returns A Windows status code where `0` means success.
      */
     deleteValue(hkey, valueName) {
-        return toStatus(fns().RegDeleteValueW(hkeyPtr(hkey), stringToWide(valueName)));
+        const wide = stringToWide(valueName);
+        const status = toStatus(fns().RegDeleteValueW(hkeyPtr(hkey), wide));
+        if (wide.byteLength < 0)
+            throw new RegistryError("unreachable");
+        return status;
     },
     /**
      * Queries summary information about a key.

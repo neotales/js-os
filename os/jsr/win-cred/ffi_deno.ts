@@ -1,10 +1,18 @@
 import type { RawCredential, WinCredentials } from "./types.ts";
 import { stringToWide } from "./types.ts";
-import { WIN_CRED_ERROR_NOT_FOUND, win32Failure } from "./win32.ts";
+import { codeUnitsToString, retainAlive, WIN_CRED_ERROR_NOT_FOUND, win32Failure } from "./win32.ts";
 
 const deno = (globalThis as typeof globalThis & { Deno?: any }).Deno;
 
-const lib = deno.dlopen(
+function requireDeno(): any {
+  if (!deno || typeof deno.dlopen !== "function") {
+    throw new Error("Deno FFI is unavailable in this runtime (run Deno with --allow-ffi on Windows).");
+  }
+  return deno;
+}
+let libCache: any;
+function libSymbols(): any {
+  libCache ??= requireDeno().dlopen(
   "advapi32.dll",
   {
     CredWriteW: { parameters: ["buffer", "u32"], result: "i32" },
@@ -14,15 +22,18 @@ const lib = deno.dlopen(
     CredFree: { parameters: ["pointer"], result: "void" },
   } as const,
 );
-
-const kernel32 = deno.dlopen(
+  return libCache.symbols;
+}
+let kernCache: any;
+function k32Symbols(): any {
+  kernCache ??= requireDeno().dlopen(
   "kernel32.dll",
   {
     GetLastError: { parameters: [], result: "u32" },
   } as const,
 );
-const { symbols } = lib;
-const { symbols: k32 } = kernel32;
+  return kernCache.symbols;
+}
 
 const SIZEOF_CREDENTIALW = 80;
 const OFF_FLAGS = 0;
@@ -56,7 +67,7 @@ function readWideString(ptr: bigint): string {
     if (lo === 0 && hi === 0) break;
     chars.push(lo | (hi << 8));
   }
-  return String.fromCharCode(...chars);
+  return codeUnitsToString(chars);
 }
 function readBytes(ptr: bigint, length: number): Uint8Array {
   if (ptr === 0n || length === 0) return new Uint8Array(0);
@@ -138,17 +149,17 @@ function buildCredentialBuffer(cred: RawCredential): { structBuf: Uint8Array; re
 export const backend: WinCredentials = {
   write(cred: RawCredential, flags: number): void {
     const native = buildCredentialBuffer(cred);
-    const ok = symbols.CredWriteW(native.structBuf, flags);
-    void native.refs;
+    const ok = libSymbols().CredWriteW(native.structBuf, flags);
+    retainAlive([native.structBuf, ...native.refs]);
     if (!ok)
-      throw new Error(`CredWriteW failed with error code ${k32.GetLastError()}`);
+      throw win32Failure("CredWriteW", k32Symbols().GetLastError());
   },
   read(targetName: string, type: number): RawCredential | null {
     const wTarget = stringToWide(targetName);
     const outBuf = new Uint8Array(8);
-    const ok = symbols.CredReadW(wTarget, type, 0, outBuf);
+    const ok = libSymbols().CredReadW(wTarget, type, 0, outBuf);
     if (!ok) {
-      const code = k32.GetLastError();
+      const code = k32Symbols().GetLastError();
       if (code === WIN_CRED_ERROR_NOT_FOUND) return null;
       throw win32Failure("CredReadW", code);
     }
@@ -156,27 +167,31 @@ export const backend: WinCredentials = {
     try {
       return parseCredential(credPtr);
     } finally {
-      symbols.CredFree(deno.UnsafePointer.create(credPtr));
+      libSymbols().CredFree(deno.UnsafePointer.create(credPtr));
     }
   },
   delete(targetName: string, type: number): boolean {
-    const ok = symbols.CredDeleteW(stringToWide(targetName), type, 0);
+    const wide = stringToWide(targetName);
+    const ok = libSymbols().CredDeleteW(wide, type, 0);
+    retainAlive([wide]);
     if (ok) return true;
-    const code = k32.GetLastError();
+    const code = k32Symbols().GetLastError();
     if (code === WIN_CRED_ERROR_NOT_FOUND) return false;
     throw win32Failure("CredDeleteW", code);
   },
   enumerate(filter: string | null, flags: number): RawCredential[] {
     const countBuf = new Uint8Array(4);
     const credsBuf = new Uint8Array(8);
-    const ok = symbols.CredEnumerateW(
-      filter !== null ? deno.UnsafePointer.of(stringToWide(filter)) : null,
+    const filterWide = filter === null ? null : stringToWide(filter);
+    const ok = libSymbols().CredEnumerateW(
+      filterWide !== null ? deno.UnsafePointer.of(filterWide) : null,
       flags,
       countBuf,
       credsBuf,
     );
+    retainAlive([countBuf, credsBuf, ...(filterWide === null ? [] : [filterWide])]);
     if (!ok) {
-      const code = k32.GetLastError();
+      const code = k32Symbols().GetLastError();
       if (code === WIN_CRED_ERROR_NOT_FOUND) return [];
       throw win32Failure("CredEnumerateW", code);
     }
@@ -191,7 +206,7 @@ export const backend: WinCredentials = {
         results.push(parseCredential(new DataView(credPtrBuf.buffer).getBigUint64(0, true)));
       }
     } finally {
-      symbols.CredFree(deno.UnsafePointer.create(arrayPtr));
+      libSymbols().CredFree(deno.UnsafePointer.create(arrayPtr));
     }
     return results;
   },

@@ -1,48 +1,63 @@
 /** Node.js FFI backend for macOS Keychain. */
-import "./_dnt.polyfills.js";
-import { createRequire } from "node:module";
 import { retaining } from "./retain.js";
-const require = createRequire(globalThis[Symbol.for("import-meta-ponyfill-esmodule")](import.meta).url);
-// deno-lint-ignore no-explicit-any -- node:ffi has no ambient type declarations.
-let ffi;
-const specifier = "node:ffi";
-try {
-    ffi = require(specifier);
+let ffiCache;
+function nodeFfiMod() {
+    if (ffiCache !== undefined)
+        return ffiCache;
+    const proc = globalThis.process;
+    let mod = proc?.getBuiltinModule?.("node:ffi");
+    if (!mod && typeof proc?.getBuiltinModule === "function") {
+        const nodeModule = proc.getBuiltinModule("node:module");
+        try {
+            mod = nodeModule?.createRequire?.(globalThis[Symbol.for("import-meta-ponyfill-esmodule")](import.meta).url)?.("node:ffi");
+        }
+        catch {
+            mod = undefined;
+        }
+    }
+    if (!mod || typeof mod.dlopen !== "function") {
+        throw new Error("Unable to load node:ffi. Run Node.js >= 26 with --experimental-ffi.");
+    }
+    ffiCache = mod;
+    return mod;
 }
-catch (cause) {
-    throw new Error("Unable to load node:ffi. Run Node.js >= 26 with --experimental-ffi.", {
-        cause,
+let secCache;
+function secLib() {
+    secCache ??= nodeFfiMod().dlopen("/System/Library/Frameworks/Security.framework/Security", {
+        SecKeychainFindGenericPassword: {
+            arguments: ["pointer", "u32", "pointer", "u32", "pointer", "pointer", "pointer", "pointer"],
+            return: "i32",
+        },
+        SecKeychainAddGenericPassword: {
+            arguments: ["pointer", "u32", "pointer", "u32", "pointer", "u32", "pointer", "pointer"],
+            return: "i32",
+        },
+        SecKeychainItemModifyAttributesAndData: {
+            arguments: ["pointer", "pointer", "u32", "pointer"],
+            return: "i32",
+        },
+        SecKeychainItemDelete: { arguments: ["pointer"], return: "i32" },
+        SecKeychainItemFreeContent: { arguments: ["pointer", "pointer"], return: "i32" },
+        SecKeychainSearchCreateFromAttributes: {
+            arguments: ["pointer", "i32", "pointer", "pointer"],
+            return: "i32",
+        },
+        SecKeychainSearchCopyNext: { arguments: ["pointer", "pointer"], return: "i32" },
+        SecKeychainItemCopyAttributesAndData: {
+            arguments: ["pointer", "pointer", "pointer", "pointer", "pointer", "pointer"],
+            return: "i32",
+        },
+        SecKeychainItemFreeAttributesAndData: { arguments: ["pointer", "pointer"], return: "i32" },
     });
+    return secCache;
 }
-const sec = ffi.dlopen("/System/Library/Frameworks/Security.framework/Security", {
-    SecKeychainFindGenericPassword: {
-        arguments: ["pointer", "u32", "pointer", "u32", "pointer", "pointer", "pointer", "pointer"],
-        return: "i32",
-    },
-    SecKeychainAddGenericPassword: {
-        arguments: ["pointer", "u32", "pointer", "u32", "pointer", "u32", "pointer", "pointer"],
-        return: "i32",
-    },
-    SecKeychainItemModifyAttributesAndData: {
-        arguments: ["pointer", "pointer", "u32", "pointer"],
-        return: "i32",
-    },
-    SecKeychainItemDelete: { arguments: ["pointer"], return: "i32" },
-    SecKeychainItemFreeContent: { arguments: ["pointer", "pointer"], return: "i32" },
-    SecKeychainSearchCreateFromAttributes: {
-        arguments: ["pointer", "i32", "pointer", "pointer"],
-        return: "i32",
-    },
-    SecKeychainSearchCopyNext: { arguments: ["pointer", "pointer"], return: "i32" },
-    SecKeychainItemCopyAttributesAndData: {
-        arguments: ["pointer", "pointer", "pointer", "pointer", "pointer", "pointer"],
-        return: "i32",
-    },
-    SecKeychainItemFreeAttributesAndData: { arguments: ["pointer", "pointer"], return: "i32" },
-});
-const cf = ffi.dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", {
-    CFRelease: { arguments: ["pointer"], return: "void" },
-});
+let cfCache;
+function cfLib() {
+    cfCache ??= nodeFfiMod().dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", {
+        CFRelease: { arguments: ["pointer"], return: "void" },
+    });
+    return cfCache;
+}
 const ERR_ITEM_NOT_FOUND = -25300;
 const ITEM_CLASS_GENERIC_PASSWORD = 0x67656e70;
 const ATTR_SERVICE = 0x73766365;
@@ -57,7 +72,7 @@ function readPointer(buffer) {
     return new DataView(buffer.buffer).getBigUint64(0, true);
 }
 function readBytes(pointer, length) {
-    return new Uint8Array(ffi.toArrayBuffer(pointer, length));
+    return new Uint8Array(nodeFfiMod().toArrayBuffer(pointer, length)).slice();
 }
 function serviceAttributes(service) {
     const serviceBytes = encoder.encode(service);
@@ -65,11 +80,11 @@ function serviceAttributes(service) {
     const attributeView = new DataView(attribute.buffer);
     attributeView.setUint32(0, ATTR_SERVICE, true);
     attributeView.setUint32(4, serviceBytes.length, true);
-    attributeView.setBigUint64(8, ffi.getRawPointer(serviceBytes), true);
+    attributeView.setBigUint64(8, nodeFfiMod().getRawPointer(serviceBytes), true);
     const list = new Uint8Array(16);
     const listView = new DataView(list.buffer);
     listView.setUint32(0, 1, true);
-    listView.setBigUint64(8, ffi.getRawPointer(attribute), true);
+    listView.setBigUint64(8, nodeFfiMod().getRawPointer(attribute), true);
     return { serviceBytes, attribute, list };
 }
 function accountForItem(item) {
@@ -79,12 +94,12 @@ function accountForItem(item) {
     const info = new Uint8Array(24);
     const infoView = new DataView(info.buffer);
     infoView.setUint32(0, 1, true);
-    infoView.setBigUint64(8, ffi.getRawPointer(tag), true);
-    infoView.setBigUint64(16, ffi.getRawPointer(format), true);
+    infoView.setBigUint64(8, nodeFfiMod().getRawPointer(tag), true);
+    infoView.setBigUint64(16, nodeFfiMod().getRawPointer(format), true);
     const attributes = new Uint8Array(8);
     const length = new Uint8Array(4);
     const owners = [tag, format, info, attributes, length];
-    const status = retaining(owners, () => sec.functions.SecKeychainItemCopyAttributesAndData(item, info, null, attributes, length, null));
+    const status = retaining(owners, () => secLib().functions.SecKeychainItemCopyAttributesAndData(item, info, null, attributes, length, null));
     if (status === ERR_ITEM_NOT_FOUND)
         return null;
     check(status, "SecKeychainItemCopyAttributesAndData");
@@ -92,13 +107,13 @@ function accountForItem(item) {
     if (!attributeList)
         throw new Error("SecKeychainItemCopyAttributesAndData returned no attribute list");
     try {
-        if (ffi.getUint32(attributeList, 0) === 0)
+        if (nodeFfiMod().getUint32(attributeList, 0) === 0)
             return "";
-        const attribute = ffi.getUint64(attributeList, 8);
-        if (!attribute || ffi.getUint32(attribute, 0) !== ATTR_ACCOUNT)
+        const attribute = nodeFfiMod().getUint64(attributeList, 8);
+        if (!attribute || nodeFfiMod().getUint32(attribute, 0) !== ATTR_ACCOUNT)
             throw new Error("SecKeychainItemCopyAttributesAndData returned a malformed account attribute");
-        const byteLength = ffi.getUint32(attribute, 4);
-        const data = ffi.getUint64(attribute, 8);
+        const byteLength = nodeFfiMod().getUint32(attribute, 4);
+        const data = nodeFfiMod().getUint64(attribute, 8);
         if (!data && byteLength > 0)
             throw new Error("SecKeychainItemCopyAttributesAndData returned a null account value");
         if (byteLength === 0)
@@ -106,7 +121,7 @@ function accountForItem(item) {
         return decoder.decode(readBytes(data, byteLength));
     }
     finally {
-        sec.functions.SecKeychainItemFreeAttributesAndData(attributeList, null);
+        secLib().functions.SecKeychainItemFreeAttributesAndData(attributeList, null);
     }
 }
 function find(service, account) {
@@ -116,7 +131,7 @@ function find(service, account) {
     const data = new Uint8Array(8);
     const item = new Uint8Array(8);
     const owners = [serviceBytes, accountBytes, length, data, item];
-    const status = retaining(owners, () => sec.functions.SecKeychainFindGenericPassword(null, serviceBytes.length, serviceBytes, accountBytes.length, accountBytes, length, data, item));
+    const status = retaining(owners, () => secLib().functions.SecKeychainFindGenericPassword(null, serviceBytes.length, serviceBytes, accountBytes.length, accountBytes, length, data, item));
     if (status === ERR_ITEM_NOT_FOUND)
         return null;
     check(status, "SecKeychainFindGenericPassword");
@@ -130,9 +145,9 @@ function release(found) {
     if (!found)
         return;
     if (found.data)
-        sec.functions.SecKeychainItemFreeContent(null, found.data);
+        secLib().functions.SecKeychainItemFreeContent(null, found.data);
     if (found.item)
-        cf.functions.CFRelease(found.item);
+        cfLib().functions.CFRelease(found.item);
 }
 /** Raw generic-password operations implemented through Node.js FFI. */
 export const backend = {
@@ -151,16 +166,16 @@ export const backend = {
         const found = find(service, account);
         try {
             if (found) {
-                check(sec.functions.SecKeychainItemModifyAttributesAndData(found.item, null, secret.length, secret), "SecKeychainItemModifyAttributesAndData");
+                check(secLib().functions.SecKeychainItemModifyAttributesAndData(found.item, null, secret.length, secret), "SecKeychainItemModifyAttributesAndData");
                 return;
             }
             const serviceBytes = encoder.encode(service);
             const accountBytes = encoder.encode(account);
             const item = new Uint8Array(8);
-            retaining([serviceBytes, accountBytes, secret, item], () => check(sec.functions.SecKeychainAddGenericPassword(null, serviceBytes.length, serviceBytes, accountBytes.length, accountBytes, secret.length, secret, item), "SecKeychainAddGenericPassword"));
+            retaining([serviceBytes, accountBytes, secret, item], () => check(secLib().functions.SecKeychainAddGenericPassword(null, serviceBytes.length, serviceBytes, accountBytes.length, accountBytes, secret.length, secret, item), "SecKeychainAddGenericPassword"));
             const pointer = readPointer(item);
             if (pointer)
-                cf.functions.CFRelease(pointer);
+                cfLib().functions.CFRelease(pointer);
         }
         finally {
             release(found);
@@ -171,7 +186,7 @@ export const backend = {
         if (!found)
             return false;
         try {
-            check(sec.functions.SecKeychainItemDelete(found.item), "SecKeychainItemDelete");
+            check(secLib().functions.SecKeychainItemDelete(found.item), "SecKeychainItemDelete");
             return true;
         }
         finally {
@@ -182,7 +197,7 @@ export const backend = {
         const attr = serviceAttributes(service);
         const search = new Uint8Array(8);
         const owners = [attr.serviceBytes, attr.attribute, attr.list, search];
-        const status = retaining(owners, () => sec.functions.SecKeychainSearchCreateFromAttributes(null, ITEM_CLASS_GENERIC_PASSWORD, attr.list, search));
+        const status = retaining(owners, () => secLib().functions.SecKeychainSearchCreateFromAttributes(null, ITEM_CLASS_GENERIC_PASSWORD, attr.list, search));
         if (status === ERR_ITEM_NOT_FOUND)
             return [];
         check(status, "SecKeychainSearchCreateFromAttributes");
@@ -193,7 +208,7 @@ export const backend = {
         try {
             while (true) {
                 const item = new Uint8Array(8);
-                const next = sec.functions.SecKeychainSearchCopyNext(searchPointer, item);
+                const next = secLib().functions.SecKeychainSearchCopyNext(searchPointer, item);
                 if (next === ERR_ITEM_NOT_FOUND)
                     break;
                 check(next, "SecKeychainSearchCopyNext");
@@ -209,12 +224,12 @@ export const backend = {
                         records.push({ service, account, secret });
                 }
                 finally {
-                    cf.functions.CFRelease(itemPointer);
+                    cfLib().functions.CFRelease(itemPointer);
                 }
             }
         }
         finally {
-            cf.functions.CFRelease(searchPointer);
+            cfLib().functions.CFRelease(searchPointer);
         }
         return records;
     },

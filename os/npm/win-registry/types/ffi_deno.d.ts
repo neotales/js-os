@@ -11,7 +11,6 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import type { RegistryBackend } from "./types.js";
 /**
  * Eagerly opens `advapi32.dll` through Deno FFI.

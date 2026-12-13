@@ -30,26 +30,28 @@ var _KeychainHandle_pointer;
  * ```
  */
 export class KeychainHandle {
-    /**
-     * Creates a handle for a runtime-owned native reference.
-     *
-     * @param runtime Runtime that created the reference.
-     * @param pointer Private native reference.
-     * @example
-     * ```ts
-     * import { KeychainHandle } from "@neotales/darwin-keychain/ffi";
-     *
-     * const handle = new KeychainHandle("deno", 0n);
-     * ```
-     */
     constructor(runtime, pointer) {
+        _KeychainHandle_pointer.set(this, void 0);
+        /**
+         * Creates a handle for a runtime-owned native reference.
+         *
+         * @param runtime Runtime that created the reference.
+         * @param pointer Private native reference.
+         * @example
+         * ```ts
+         * import { KeychainHandle } from "@neotales/darwin-keychain/ffi";
+         *
+         * const handle = new KeychainHandle("deno", 0n);
+         * ```
+         */
+        /** Runtime that owns this handle. */
         Object.defineProperty(this, "runtime", {
             enumerable: true,
             configurable: true,
             writable: true,
-            value: runtime
+            value: void 0
         });
-        _KeychainHandle_pointer.set(this, void 0);
+        this.runtime = runtime;
         __classPrivateFieldSet(this, _KeychainHandle_pointer, pointer, "f");
     }
     /**

@@ -8,25 +8,21 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import type { LibsecretBindings } from "./types.js";
 /**
- * Eagerly opens libsecret, GLib, GObject, and GIO when present.
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
  *
- * @throws {Error} If a required native library cannot be loaded.
+ * Zero top-level await: this module is inert until this async loader runs.
  */
-export declare const open: () => void;
-/**
- * Reports whether the required native libraries are currently open.
- *
- * @returns `true` after a successful {@link open} or lazy load and before {@link close}.
- */
-export declare const isOpened: () => boolean;
-/**
- * Unloads the libraries so a later {@link open} starts from a clean state.
- */
-export declare const close: () => void;
+export declare function loadTxikiBackendAsync(): Promise<LibsecretBindings>;
+/** Eagerly opens libsecret, GLib, GObject, and GIO when present. */
+export declare function open(): void;
+/** Reports whether the required native libraries are currently open. */
+export declare function isOpened(): boolean;
+/** Unloads the libraries so a later {@link open} starts from a clean state. */
+export declare function close(): void;
 /**
  * The txiki.js implementation of the {@link LibsecretBindings} contract.
+ * Load it with {@link loadTxikiBackendAsync} first.
  */
 export declare const backend: LibsecretBindings;

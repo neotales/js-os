@@ -13,6 +13,19 @@
 import { GCancellableHandle, LibsecretErrorHandle, prepareGCancellable, prepareLibsecretError, releaseGCancellable, SecretPasswordHandle, SecretSchemaHandle, setLibsecretError, } from "./types.js";
 import { copyExactBytes, detectEndianness, readGSize, requireLibsecretAbi, widthFromByteSize, } from "./abi.js";
 import { decodeUtf8 } from "./encoding.js";
+let retainSink = [];
+function retainAlive(owners) {
+    retainSink = owners;
+    let total = 0;
+    for (const owner of retainSink) {
+        if (owner instanceof Uint8Array)
+            total += owner.byteLength;
+        else if (Array.isArray(owner))
+            total += owner.length;
+    }
+    if (total < 0)
+        throw new Error("unreachable");
+}
 /** The `libsecret-1.so.0` symbol table requested from `tjs:ffi`. */
 export const TXIKI_LIBSECRET_SYMBOLS = {
     secret_schema_new: {
@@ -190,7 +203,7 @@ export function createTxikiBackend(ffi, options = {}) {
         }
         const owners = [cstr(name), cstr(attributeName1), cstr(attributeName2)];
         const pointer = libsecret.symbols.secret_schema_new(owners[0], flags, owners[1], attributeType1, owners[2], attributeType2, null);
-        void owners;
+        retainAlive(owners);
         return pointer === null ? null : new SecretSchemaHandle(runtime, pointer);
     }
     function secretPasswordLookupSync(schema, cancellable, errorOut, attributeName1, attributeValue1, attributeName2, attributeValue2, terminator) {
@@ -208,7 +221,7 @@ export function createTxikiBackend(ffi, options = {}) {
             cstr(attributeValue2),
         ];
         const pointer = libsecret.symbols.secret_password_lookup_sync(schemaPointer(schema), cancellable === null ? null : cancellablePointer(cancellable), errorStorage, owners[0], owners[1], owners[2], owners[3], null);
-        void owners;
+        retainAlive(owners);
         captureError(errorOut, errorStorage);
         if (pointer === null)
             return null;
@@ -240,7 +253,7 @@ export function createTxikiBackend(ffi, options = {}) {
             cstr(attributeValue2),
         ];
         const stored = libsecret.symbols.secret_password_store_sync(schemaPointer(schema), owners[0], owners[1], owners[2], cancellable === null ? null : cancellablePointer(cancellable), errorStorage, owners[3], owners[4], owners[5], owners[6], null);
-        void owners;
+        retainAlive(owners);
         captureError(errorOut, errorStorage);
         return Boolean(stored);
     }
@@ -259,7 +272,7 @@ export function createTxikiBackend(ffi, options = {}) {
             cstr(attributeValue2),
         ];
         const cleared = libsecret.symbols.secret_password_clear_sync(schemaPointer(schema), cancellable === null ? null : cancellablePointer(cancellable), errorStorage, owners[0], owners[1], owners[2], owners[3], null);
-        void owners;
+        retainAlive(owners);
         captureError(errorOut, errorStorage);
         return Boolean(cleared);
     }
@@ -323,9 +336,9 @@ export function createTxikiBackend(ffi, options = {}) {
         const width = verifiedWidth();
         const { libsecret, glib, gobject } = ensure();
         const errorStorage = new Uint8Array(8);
-        const owners = [cstr("service"), cstr(service)];
-        const list = libsecret.symbols.secret_password_search_sync(schemaPointer(getListSchema()), 2, null, errorStorage, owners[0], owners[1], null);
-        void owners;
+        const owners = service === undefined ? [] : [cstr("service"), cstr(service)];
+        const list = libsecret.symbols.secret_password_search_sync(schemaPointer(getListSchema()), 2, null, errorStorage, owners.length === 0 ? null : owners[0], owners.length === 0 ? null : owners[1], null);
+        retainAlive(owners);
         const error = new LibsecretErrorHandle();
         prepareLibsecretError(error, runtime);
         captureError(error, errorStorage);
@@ -346,7 +359,13 @@ export function createTxikiBackend(ffi, options = {}) {
                 try {
                     const name = cstr("account");
                     const account = glib.symbols.g_hash_table_lookup(attributes, name);
-                    void name;
+                    retainAlive([name]);
+                    const serviceName = cstr("service");
+                    const serviceAttr = glib.symbols.g_hash_table_lookup(attributes, serviceName);
+                    retainAlive([serviceName]);
+                    const recordService = serviceAttr !== null
+                        ? decodeUtf8(readCString(serviceAttr), "service")
+                        : (service ?? "");
                     if (account === null)
                         continue;
                     const secretStorage = new Uint8Array(8);
@@ -367,14 +386,14 @@ export function createTxikiBackend(ffi, options = {}) {
                             if (length !== 0)
                                 throw new Error("secret_value_get returned a null pointer with a non-zero length");
                             records.push({
-                                service,
+                                service: recordService,
                                 account: decodeUtf8(readCString(account), "account"),
                                 secret: new Uint8Array(0),
                             });
                         }
                         else {
                             records.push({
-                                service,
+                                service: recordService,
                                 account: decodeUtf8(readCString(account), "account"),
                                 secret: copyExactBytes(length, (index) => ffi.read.u8(secret, index)),
                             });

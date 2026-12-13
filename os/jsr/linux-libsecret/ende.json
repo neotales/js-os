@@ -5,11 +5,11 @@
   "license": "MIT",
   "exports": {
     ".": "./mod.ts",
-    "./ffi": "./ffi.ts",
-    "./ffi-deno": "./ffi_deno.ts",
-    "./ffi-bun": "./ffi_bun.ts",
-    "./ffi-node": "./ffi_node.ts",
-    "./ffi-txiki": "./ffi_txiki.ts"
+    "./vael": "./vael.ts",
+    "./bun": "./bun.ts",
+    "./deno": "./deno.ts",
+    "./node": "./node.ts",
+    "./txiki": "./txiki.ts"
   },
   "repository": {
     "type": "git",

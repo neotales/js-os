@@ -53,28 +53,26 @@ interface BunFfiModule {
  * @throws {Error} If `bun:ffi` cannot be imported or does not expose the
  * expected API, e.g. outside Bun.
  */
-async function loadBunFfi(): Promise<BunFfiModule> {
-  const specifier = "bun:ffi";
-  try {
-    const ffi = await import(/* @vite-ignore */ specifier);
-
-    if (typeof ffi.dlopen !== "function" || typeof ffi.ptr !== "function") {
-      throw new TypeError("module does not expose dlopen/ptr");
-    }
-
-    return ffi as BunFfiModule;
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-
+function loadBunFfi(): BunFfiModule {
+  const proc = (globalThis as { process?: { getBuiltinModule?: (s: string) => unknown } }).process;
+  const ffi = proc?.getBuiltinModule?.("bun:ffi") as BunFfiModule | undefined;
+  if (!ffi || typeof ffi.dlopen !== "function" || typeof ffi.ptr !== "function") {
     throw new RegistryError(
-      `Failed to load "${specifier}", which is only available inside the Bun runtime: ${reason}`,
-      { cause: error },
+      'Failed to load "bun:ffi", which is only available inside the Bun runtime: module does not expose dlopen/ptr',
+      { code: "VAEL_UNSUPPORTED_RUNTIME" },
     );
   }
+  return ffi;
 }
 
-const ffi = await loadBunFfi();
-const ptr = ffi.ptr;
+let ffiCache: BunFfiModule | undefined;
+function bunFfi(): BunFfiModule {
+  ffiCache ??= loadBunFfi();
+  return ffiCache;
+}
+function bunPtr(value: Uint8Array | null): unknown {
+  return bunFfi().ptr(value);
+}
 
 let library: BunFfiLibrary | null = null;
 
@@ -137,7 +135,7 @@ function ensureLoaded(): BunFfiLibrary {
     return library;
   }
 
-  library = ffi.dlopen("advapi32.dll", SYMBOLS);
+  library = bunFfi().dlopen("advapi32.dll", SYMBOLS);
 
   return library;
 }
@@ -265,16 +263,14 @@ export const backend: RegistryBackend = {
     const resultBuf = new Uint8Array(8);
     const status = fns().RegOpenKeyExW(
       hkeyToPtr(hkey),
-      ptr(wSubKey),
+      bunPtr(wSubKey),
       0,
       access,
-      ptr(resultBuf),
+      bunPtr(resultBuf),
     );
 
     if (status !== ERROR_SUCCESS) {
-      throw new RegistryError(
-        `RegOpenKeyExW failed for "${subKey}" with error code ${status}`,
-      );
+      throw RegistryError.fromStatus("RegOpenKeyExW", status);
     }
 
     return readU64(resultBuf);
@@ -295,14 +291,14 @@ export const backend: RegistryBackend = {
     const dispositionBuf = new Uint8Array(4);
     const status = fns().RegCreateKeyExW(
       hkeyToPtr(hkey),
-      ptr(wSubKey),
+      bunPtr(wSubKey),
       0,
       null,
       0,
       access,
       null,
-      ptr(handleBuf),
-      ptr(dispositionBuf),
+      bunPtr(handleBuf),
+      bunPtr(dispositionBuf),
     );
 
     if (status !== ERROR_SUCCESS) {
@@ -334,7 +330,11 @@ export const backend: RegistryBackend = {
    * @returns A Windows status code where `0` means success.
    */
   deleteKey(hkey, subKey) {
-    return fns().RegDeleteKeyW(hkeyToPtr(hkey), ptr(stringToWide(subKey)));
+    const wide = stringToWide(subKey);
+    const status = fns().RegDeleteKeyW(hkeyToPtr(hkey), bunPtr(wide));
+    // Post-call read keeps `wide` observably alive across the FFI call.
+    if (wide.byteLength < 0) throw new RegistryError("unreachable");
+    return status;
   },
 
   /**
@@ -345,10 +345,10 @@ export const backend: RegistryBackend = {
    * @returns A Windows status code where `0` means success.
    */
   deleteValue(hkey, valueName) {
-    return fns().RegDeleteValueW(
-      hkeyToPtr(hkey),
-      ptr(stringToWide(valueName)),
-    );
+    const wide = stringToWide(valueName);
+    const status = fns().RegDeleteValueW(hkeyToPtr(hkey), bunPtr(wide));
+    if (wide.byteLength < 0) throw new RegistryError("unreachable");
+    return status;
   },
 
   /**
@@ -370,14 +370,14 @@ export const backend: RegistryBackend = {
       null,
       null,
       null,
-      ptr(subKeyCountBuf),
-      ptr(maxSubKeyLenBuf),
+      bunPtr(subKeyCountBuf),
+      bunPtr(maxSubKeyLenBuf),
       null,
-      ptr(valueCountBuf),
-      ptr(maxValueNameLenBuf),
-      ptr(maxValueLenBuf),
+      bunPtr(valueCountBuf),
+      bunPtr(maxValueNameLenBuf),
+      bunPtr(maxValueLenBuf),
       null,
-      ptr(lastWriteTimeBuf),
+      bunPtr(lastWriteTimeBuf),
     );
 
     if (status !== ERROR_SUCCESS) {
@@ -414,8 +414,8 @@ export const backend: RegistryBackend = {
     const status = fns().RegEnumKeyExW(
       hkeyToPtr(hkey),
       index,
-      ptr(nameBuf),
-      ptr(sizeBuf),
+      bunPtr(nameBuf),
+      bunPtr(sizeBuf),
       null,
       null,
       null,
@@ -452,10 +452,10 @@ export const backend: RegistryBackend = {
     const status = fns().RegEnumValueW(
       hkeyToPtr(hkey),
       index,
-      ptr(nameBuf),
-      ptr(sizeBuf),
+      bunPtr(nameBuf),
+      bunPtr(sizeBuf),
       null,
-      ptr(typeBuf),
+      bunPtr(typeBuf),
       null,
       null,
     );
@@ -483,11 +483,11 @@ export const backend: RegistryBackend = {
     return readRegistryValue((buffer, typeBuf, sizeBuf) =>
       fns().RegQueryValueExW(
         hkeyToPtr(hkey),
-        ptr(wName),
+        bunPtr(wName),
         null,
-        ptr(typeBuf),
-        ptr(buffer),
-        ptr(sizeBuf),
+        bunPtr(typeBuf),
+        bunPtr(buffer),
+        bunPtr(sizeBuf),
       ),
     );
   },
@@ -502,18 +502,18 @@ export const backend: RegistryBackend = {
    * @throws {Error} If `RegSetValueExW` fails.
    */
   setValue(hkey, valueName, type, data) {
+    const wide = stringToWide(valueName);
     const status = fns().RegSetValueExW(
       hkeyToPtr(hkey),
-      ptr(stringToWide(valueName)),
+      bunPtr(wide),
       0,
       type,
-      ptr(data),
+      bunPtr(data),
       data.length,
     );
+    if (wide.byteLength < 0) throw new RegistryError("unreachable");
     if (status !== ERROR_SUCCESS) {
-      throw new RegistryError(
-        `RegSetValueExW failed with error code ${status}`,
-      );
+      throw RegistryError.fromStatus("RegSetValueExW", status);
     }
   },
 };

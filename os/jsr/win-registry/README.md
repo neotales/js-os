@@ -158,10 +158,10 @@ it maps to `bigint` because it can exceed `Number.MAX_SAFE_INTEGER`.
 | `Registry`, `RegistryKey`, `RegistryError`, `isRegistryAvailable` | `@neotales/win-registry` | Registry facade, key wrapper, and availability helpers. |
 | `Registry`, `RegistryKey`, `RegistryError`, `isRegistryAvailable` | `@neotales/win-registry/registry` | Explicit registry facade subpath. |
 | `Rights`, `Types`, `EXECUTE`, root constants, conversion helpers | `@neotales/win-registry/types` | Constants, types, and encoding helpers. |
-| `backend`, `open`, `isOpened`, `close` | `@neotales/win-registry/ffi-deno` | Deno FFI backend (`advapi32.dll`). Internal. |
-| `backend`, `open`, `isOpened`, `close` | `@neotales/win-registry/ffi-bun` | Bun FFI backend (`bun:ffi`). Internal. |
-| `backend`, `open`, `isOpened`, `close` | `@neotales/win-registry/ffi-node` | Node.js FFI backend (`node:ffi`). Internal. |
-| `backend`, `open`, `isOpened`, `close` | `@neotales/win-registry/ffi-txiki` | txiki.js FFI backend (`tjs:ffi`). Internal. |
+| `backend`, `open`, `isOpened`, `close` | (internal) | Deno FFI backend (`advapi32.dll`). Internal. |
+| `backend`, `open`, `isOpened`, `close` | (internal) | Bun FFI backend (`bun:ffi`). Internal. |
+| `backend`, `open`, `isOpened`, `close` | (internal) | Node.js FFI backend (`node:ffi`). Internal. |
+| `backend`, `open`, `isOpened`, `close` | (internal) | txiki.js FFI backend (`tjs:ffi`). Internal. |
 
 ## Backend lifecycle
 
@@ -176,7 +176,7 @@ explicit setup is required. Each backend also exports an explicit lifecycle:
 
 ```ts
 import { Registry } from "@neotales/win-registry";
-import { close, isOpened, open } from "@neotales/win-registry/ffi-deno";
+import { close, isOpened, open } from "../ffi_deno.ts"; // internal module, not a public entrypoint
 
 open(); // fail fast if --allow-ffi is missing
 console.log(isOpened()); // true

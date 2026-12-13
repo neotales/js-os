@@ -10,11 +10,18 @@ import type {
   SecretSchemaHandle,
 } from "./types.ts";
 import { LINUX } from "./types.ts";
+import { backend as bunBackend } from "./ffi_bun.ts";
+import { backend as denoBackend } from "./ffi_deno.ts";
+import { backend as nodeBackend } from "./ffi_node.ts";
+import { LibsecretError } from "./errors.ts";
 
-let unavailableReason = "Linux libsecret is only available on Linux.";
+let unavailableCode = LINUX ? "VAEL_LINUX_UNAVAILABLE" : "VAEL_UNSUPPORTED_PLATFORM";
+let unavailableReason = LINUX
+  ? "Linux libsecret is unavailable in this runtime."
+  : "Linux libsecret is only available on Linux.";
 
 function unavailable(): never {
-  throw new Error(unavailableReason);
+  throw new LibsecretError(unavailableCode, unavailableReason);
 }
 
 const unavailableBindings: LibsecretBindings = {
@@ -37,7 +44,10 @@ const unavailableBindings: LibsecretBindings = {
 };
 
 function gioUnavailable(): never {
-  throw new Error("GIO is unavailable; install libgio-2.0 to use GCancellable operations.");
+  throw new LibsecretError(
+    "VAEL_LINUX_UNAVAILABLE",
+    "GIO is unavailable; install libgio-2.0 to use GCancellable operations.",
+  );
 }
 
 const unavailableGio: GioApi = {
@@ -53,12 +63,16 @@ const unavailableGio: GioApi = {
 };
 
 let backend: LibsecretBindings = unavailableBindings;
+let backendLoaded = false;
+let backendPromise: Promise<LibsecretBindings> | undefined;
 
 /**
  * Typed camelCase wrappers for the native libsecret functions.
  *
  * Native `GError**` outputs are represented by caller-created `LibsecretErrorHandle`
  * values. C string arguments and returned password text are JavaScript strings.
+ * The binding is selected lazily on first use (zero top-level await); when no
+ * backend is available its methods throw a coded {@linkcode LibsecretError}.
  *
  * @example
  * ```ts
@@ -82,34 +96,20 @@ export let Libsecret: LibsecretApi = unavailableBindings;
 /**
  * Typed optional GIO wrappers for creating, cancelling, and releasing `GCancellable` values.
  * Methods throw when GIO is unavailable; use `isGioAvailable` before calling them.
- *
- * @example
- * ```ts
- * import { Gio, isGioAvailable } from "@neotales/linux-libsecret/ffi";
- *
- * if (isGioAvailable()) {
- *   const cancellable = Gio.cancellableNew();
- *   Gio.cancellableRelease(cancellable);
- * }
- * ```
  */
 export let Gio: GioApi = unavailableGio;
 
-/** Returns records through the optional runtime enumeration capability. @internal */
-export function listSecretRecords(service: string): SecretRecord[] {
-  if (backend.listSecretRecords === undefined)
-    throw new Error("Linux keyring enumeration is unavailable in this runtime.");
-  return backend.listSecretRecords(service);
+function vaelGetter(): ((specifier: string) => unknown) | undefined {
+  const vael = (globalThis as { Vael?: { getBuiltInModule?: (s: string) => unknown } }).Vael;
+  return typeof vael?.getBuiltInModule === "function"
+    ? (specifier) => vael.getBuiltInModule!(specifier)
+    : undefined;
 }
-
-let available = false;
-let gioAvailable = false;
 
 function hasNodeFfiHost(): boolean {
   // Vael's Node compatibility shim may expose node:module without supporting
   // createRequire for user scripts. Native FFI selection is not implemented.
-  if (typeof (globalThis as { Vael?: { getBuiltInModule?: unknown } }).Vael?.getBuiltInModule === "function")
-    return false;
+  if (vaelGetter() !== undefined) return false;
   // workerd exposes a `process` compatibility shim whose node:module export is
   // not a usable createRequire. It has no libsecret backend either.
   if (typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair === "function") {
@@ -125,49 +125,122 @@ function hasNodeFfiHost(): boolean {
     return false;
   }
 }
-// #region linux-libsecret-runtime-backend
-// Guarded: the dynamic imports are not evaluated on a runtime that is not
-// Linux, so no native module loads there. The JerryScript build removes this
-// region because its IIFE bundle cannot parse top-level await.
-if (LINUX) {
+
+function selectSyncBackend(forced?: string): LibsecretBindings {
+  if ("Deno" in globalThis) return denoBackend;
+  if ("Bun" in globalThis) return bunBackend;
+  if (hasNodeFfiHost()) return nodeBackend;
+  void forced;
+  throw new LibsecretError(
+    "VAEL_UNSUPPORTED_RUNTIME",
+    "No libsecret FFI backend for this runtime. Use Deno with --allow-ffi, Bun, or Node.js >= 26 with --experimental-ffi.",
+  );
+}
+
+/**
+ * Loads (once) and returns the synchronous libsecret bindings.
+ *
+ * Under VaelJS only the guarded `vael:linux/libsecret` module is consulted by
+ * the vault layer; this bindings loader is for the FFI runtimes. txiki.js is
+ * async-only and requires {@linkcode getLibsecretBindingsAsync}.
+ *
+ * @throws {LibsecretError} When no synchronous backend is available.
+ * @internal
+ */
+export function getLibsecretBindingsSync(forcedRuntime?: string): LibsecretBindings {
+  if (backendLoaded) return backend;
+  if (!LINUX) {
+    if (vaelGetter() !== undefined) {
+      throw new LibsecretError(
+        "VAEL_UNSUPPORTED_RUNTIME",
+        "vael:linux/libsecret was denied by the VaelJS capability accessor; refusing to fall back to process.getBuiltinModule.",
+      );
+    }
+    unavailable();
+  }
+  if (vaelGetter() !== undefined) {
+    // VaelJS: the vault uses the native module directly. The FFI bindings
+    // surface stays unavailable rather than bypassing the sandbox.
+    throw new LibsecretError(
+      "VAEL_UNSUPPORTED_RUNTIME",
+      "Under VaelJS use the guarded vael:linux/libsecret module (vault layer); FFI bindings are not loaded.",
+    );
+  }
   try {
-    if ("Deno" in globalThis)
-      backend = (await import("./ffi_deno.ts")).backend;
-    else if ("Bun" in globalThis)
-      backend = (await import("./ffi_bun.ts")).backend;
-    else if ("tjs" in globalThis) {
-      const ffi = await import("./ffi_txiki.ts");
-      // tjs:ffi opens libraries lazily. Probe the real load before claiming
-      // availability, without looking up a secret.
-      ffi.open();
-      backend = ffi.backend;
-    } else if (hasNodeFfiHost())
-      backend = (await import("./ffi_node.ts")).backend;
-    else
-      throw new Error("No libsecret FFI backend for this runtime.");
+    backend = forcedRuntime === "txiki"
+      ? unavailableBindings
+      : selectSyncBackend(forcedRuntime);
+    if (forcedRuntime === undefined || forcedRuntime === backend.runtime) {
+      // Probe the lazy factories now so isAvailable reflects real loadability.
+      backend.secretSchemaNew("org.freedesktop.Secret.Generic", 0, "service", 0, "account", 0, null);
+    }
     Libsecret = backend;
     Gio = backend.gio ?? unavailableGio;
-    available = true;
-    gioAvailable = backend.gio !== undefined;
+    backendLoaded = true;
+    return backend;
   } catch (error) {
+    if (error instanceof LibsecretError) throw error;
     unavailableReason = error instanceof Error ? error.message : String(error);
+    unavailableCode = "VAEL_LINUX_UNAVAILABLE";
+    throw new LibsecretError(unavailableCode, unavailableReason, { cause: error });
   }
 }
-// #endregion linux-libsecret-runtime-backend
+
+/**
+ * Loads (once) and returns the libsecret bindings, importing the txiki.js
+ * backend dynamically when running under txiki.js.
+ *
+ * @internal
+ */
+export async function getLibsecretBindingsAsync(): Promise<LibsecretBindings> {
+  if (backendLoaded) return backend;
+  backendPromise ??= (async () => {
+    if ("tjs" in globalThis && vaelGetter() === undefined) {
+      const ffi = await import("./ffi_txiki.ts");
+      await ffi.loadTxikiBackendAsync();
+      ffi.open();
+      backend = ffi.backend;
+      Libsecret = backend;
+      Gio = backend.gio ?? unavailableGio;
+      backendLoaded = true;
+      return backend;
+    }
+    return getLibsecretBindingsSync();
+  })();
+  try {
+    return await backendPromise;
+  } catch (error) {
+    backendPromise = undefined;
+    throw error;
+  }
+}
+
+/** Returns records through the optional runtime enumeration capability. @internal */
+export function listSecretRecords(service: string): SecretRecord[] {
+  const resolved = getLibsecretBindingsSync();
+  if (resolved.listSecretRecords === undefined) {
+    throw new LibsecretError(
+      "VAEL_LINUX_UNAVAILABLE",
+      "Linux keyring enumeration is unavailable in this runtime.",
+    );
+  }
+  return resolved.listSecretRecords(service);
+}
 
 /**
  * Reports whether the native Linux keyring backend loaded successfully.
  *
- * @returns `true` when libsecret can be used in the current runtime.
- * @example
- * ```ts
- * import { isLinuxKeyringAvailable } from "@neotales/linux-libsecret/ffi";
+ * Probing is lazy (first call), never at import time.
  *
- * if (isLinuxKeyringAvailable()) console.log("libsecret is available");
- * ```
+ * @returns `true` when libsecret can be used in the current runtime.
  */
 export function isLinuxKeyringAvailable(): boolean {
-  return available;
+  try {
+    getLibsecretBindingsSync();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -175,23 +248,22 @@ export function isLinuxKeyringAvailable(): boolean {
  *
  * @returns An error carrying the load or platform reason.
  */
-export function linuxLibsecretUnavailableError(): Error {
-  return new Error(unavailableReason);
+export function linuxLibsecretUnavailableError(): LibsecretError {
+  return new LibsecretError(unavailableCode, unavailableReason);
 }
 
 /**
  * Reports whether optional GIO cancellation support loaded successfully.
  *
  * @returns `true` when `GCancellable` operations are available in the current runtime.
- * @example
- * ```ts
- * import { isGioAvailable } from "@neotales/linux-libsecret/ffi";
- *
- * if (isGioAvailable()) console.log("GIO cancellation is available");
- * ```
  */
 export function isGioAvailable(): boolean {
-  return gioAvailable;
+  try {
+    getLibsecretBindingsSync();
+  } catch {
+    return false;
+  }
+  return Gio !== unavailableGio;
 }
 
 export {
@@ -206,3 +278,4 @@ export {
   type SecretRecord,
   SecretSchemaHandle,
 } from "./types.ts";
+export { LibsecretError } from "./errors.ts";

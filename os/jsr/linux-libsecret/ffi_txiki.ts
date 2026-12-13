@@ -43,28 +43,74 @@ async function loadTxikiFfi(): Promise<TxikiFfiModule> {
   }
 }
 
-const libsecret = createTxikiBackend(await loadTxikiFfi());
+type Impl = ReturnType<typeof createTxikiBackend>;
+let impl: Impl | undefined;
+let loading: Promise<Impl> | undefined;
 
 /**
- * Eagerly opens libsecret, GLib, GObject, and GIO when present.
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
  *
- * @throws {Error} If a required native library cannot be loaded.
+ * Zero top-level await: this module is inert until this async loader runs.
  */
-export const open: () => void = libsecret.open;
+export async function loadTxikiBackendAsync(): Promise<LibsecretBindings> {
+  loading ??= loadTxikiFfi().then((ffi) => {
+    impl = createTxikiBackend(ffi);
+    return impl;
+  });
+  return (await loading).backend;
+}
 
-/**
- * Reports whether the required native libraries are currently open.
- *
- * @returns `true` after a successful {@link open} or lazy load and before {@link close}.
- */
-export const isOpened: () => boolean = libsecret.isOpened;
+function requireImpl(): Impl {
+  if (impl === undefined) {
+    throw new Error("txiki libsecret backend is not loaded; await loadTxikiBackendAsync() first.");
+  }
+  return impl;
+}
 
-/**
- * Unloads the libraries so a later {@link open} starts from a clean state.
- */
-export const close: () => void = libsecret.close;
+/** Eagerly opens libsecret, GLib, GObject, and GIO when present. */
+export function open(): void {
+  requireImpl().open();
+}
+
+/** Reports whether the required native libraries are currently open. */
+export function isOpened(): boolean {
+  return impl?.isOpened() ?? false;
+}
+
+/** Unloads the libraries so a later {@link open} starts from a clean state. */
+export function close(): void {
+  impl?.close();
+}
 
 /**
  * The txiki.js implementation of the {@link LibsecretBindings} contract.
+ * Load it with {@link loadTxikiBackendAsync} first.
  */
-export const backend: LibsecretBindings = libsecret.backend;
+export const backend: LibsecretBindings = {
+  get runtime() {
+    return requireImpl().backend.runtime;
+  },
+  secretSchemaNew(...args) {
+    return requireImpl().backend.secretSchemaNew(...args);
+  },
+  secretPasswordLookupSync(...args) {
+    return requireImpl().backend.secretPasswordLookupSync(...args);
+  },
+  secretPasswordStoreSync(...args) {
+    return requireImpl().backend.secretPasswordStoreSync(...args);
+  },
+  secretPasswordClearSync(...args) {
+    return requireImpl().backend.secretPasswordClearSync(...args);
+  },
+  secretPasswordFree(...args) {
+    requireImpl().backend.secretPasswordFree(...args);
+  },
+  listSecretRecords(service) {
+    const resolved = requireImpl().backend;
+    if (resolved.listSecretRecords === undefined) throw new Error("Linux keyring enumeration is unavailable in this runtime.");
+    return resolved.listSecretRecords(service);
+  },
+  get gio() {
+    return requireImpl().backend.gio;
+  },
+};

@@ -18,7 +18,7 @@ let elevated: boolean | undefined;
  * const elevated = evalIsProcessElevated();
  * ```
  */
-export function evalIsProcessElevated(cache = true): boolean {
+export function evalIsProcessElevated(cache = false): boolean {
   if (Deno.build.os !== "windows") {
     if (!cache || elevated === undefined)
       elevated = Deno.uid() === 0;
@@ -51,7 +51,7 @@ export function evalIsProcessElevated(cache = true): boolean {
     const success = advapi32.symbols.OpenProcessToken(processHandle, TOKEN_QUERY, tokenHandlePtr);
 
     if (!success) {
-      throw new Error("Failed to open process token");
+      throw new Error("Failed to open process token"); // VAEL_WIN32_SYSTEM
     }
 
     try {

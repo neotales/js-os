@@ -11,7 +11,6 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import { createTxikiBackend } from "./txiki_bindings.js";
 import { RegistryError } from "./registry_error.js";
 /**
@@ -36,8 +35,30 @@ async function loadTxikiFfi() {
         throw new RegistryError(`Failed to load "${specifier}", which is only available inside the txiki.js runtime: ${reason}`, { cause: error });
     }
 }
-const ffi = await loadTxikiFfi();
-const registry = createTxikiBackend(ffi, await detectPointerWidth());
+let impl;
+let loading;
+/**
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
+ *
+ * Zero top-level await: this module is inert until this async loader runs.
+ */
+export async function loadTxikiBackendAsync() {
+    loading ??= (async () => {
+        const ffi = await loadTxikiFfi();
+        impl = createTxikiBackend(ffi, await detectPointerWidth());
+        return impl;
+    })();
+    return await loading;
+}
+function requireImpl() {
+    if (impl === undefined) {
+        throw new Error("txiki Registry backend is not loaded; await loadTxikiBackendAsync() first.");
+    }
+    return impl;
+}
+function requireBackend() {
+    return requireImpl().backend;
+}
 /**
  * Reads the txiki.js host bitness without assuming 64-bit.
  *
@@ -78,7 +99,9 @@ async function detectPointerWidth() {
  * console.log("advapi32.dll is ready");
  * ```
  */
-export const open = registry.open;
+export function open() {
+    requireImpl().open();
+}
 /**
  * Reports whether the backend currently holds an opened native library.
  *
@@ -92,7 +115,9 @@ export const open = registry.open;
  * console.log(isOpened());
  * ```
  */
-export const isOpened = registry.isOpened;
+export function isOpened() {
+    return impl?.isOpened() ?? false;
+}
 /**
  * Unloads `advapi32.dll` so a later {@linkcode open} starts from a clean state.
  * Safe to call when the backend was never opened. Open registry keys must be
@@ -105,7 +130,9 @@ export const isOpened = registry.isOpened;
  * close();
  * ```
  */
-export const close = registry.close;
+export function close() {
+    impl?.close();
+}
 /**
  * The txiki.js implementation of the {@linkcode RegistryBackend} contract,
  * backed by `advapi32.dll`. The library opens lazily on the first call; use
@@ -127,4 +154,35 @@ export const close = registry.close;
  * }
  * ```
  */
-export const backend = registry.backend;
+export const backend = {
+    openKey(hkey, subKey, access) {
+        return requireBackend().openKey(hkey, subKey, access);
+    },
+    createKey(hkey, subKey, access) {
+        return requireBackend().createKey(hkey, subKey, access);
+    },
+    closeKey(hkey) {
+        requireBackend().closeKey(hkey);
+    },
+    deleteKey(hkey, subKey) {
+        return requireBackend().deleteKey(hkey, subKey);
+    },
+    deleteValue(hkey, valueName) {
+        return requireBackend().deleteValue(hkey, valueName);
+    },
+    queryInfoKey(hkey) {
+        return requireBackend().queryInfoKey(hkey);
+    },
+    enumKeyNames(hkey, index, nameBufferSize) {
+        return requireBackend().enumKeyNames(hkey, index, nameBufferSize);
+    },
+    enumValueNames(hkey, index, nameBufferSize) {
+        return requireBackend().enumValueNames(hkey, index, nameBufferSize);
+    },
+    queryValue(hkey, valueName) {
+        return requireBackend().queryValue(hkey, valueName);
+    },
+    setValue(hkey, valueName, type, data) {
+        requireBackend().setValue(hkey, valueName, type, data);
+    },
+};

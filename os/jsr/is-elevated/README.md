@@ -26,7 +26,7 @@ npm install @neotales/is-elevated
 
 ### Runtime support
 
-The module README table is the support claim. A browser can still load `is-elevated`. That is not support: `isElevatedAvailable()` is false there, and `isElevated()` throws.
+The module README table is the support claim. A browser can still load `is-elevated` (zero top-level await; nothing loads at import time). That is not support: `isAvailable()` is false there, and `isElevated()` throws a coded `ElevationError`.
 
 | Runtime | Supported | Generated from the TypeScript |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ This intentionally does not use `Shell32.IsUserAnAdmin`. That API is a convenien
 
 ## Node.js FFI
 
-On Windows, Node uses `node:ffi` when the module loads. It was added in 26.1.0, is still experimental, and requires `--experimental-ffi`. If it does not load, the same call goes through koffi. The generated npm package declares koffi `^2.9.0` as an optional dependency. When neither is available, `isElevatedAvailable()` returns `false` and `isElevated()` throws.
+On Windows, Node uses `node:ffi` when the module loads. It was added in 26.1.0, is still experimental, and requires `--experimental-ffi`. If it does not load, the same call goes through koffi. The generated npm package declares koffi `^2.9.0` as an optional dependency. When neither is available, `isAvailable()` (alias `isElevatedAvailable()`) returns `false` and `isElevated()` throws. `isElevated()` does not cache by default (`{ cache: true }` opts in), and txiki.js Windows requires `await isElevatedAsync()`.
 
 ## License
 

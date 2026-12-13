@@ -31,54 +31,54 @@
         "default": "./esm/mod.js"
       }
     },
-    "./ffi": {
+    "./vael": {
       "import": {
-        "types": "./types/ffi.d.ts",
-        "default": "./esm/ffi.js"
+        "types": "./types/vael.d.ts",
+        "default": "./esm/vael.js"
       },
       "default": {
-        "types": "./types/ffi.d.ts",
-        "default": "./esm/ffi.js"
+        "types": "./types/vael.d.ts",
+        "default": "./esm/vael.js"
       }
     },
-    "./ffi-deno": {
+    "./bun": {
       "import": {
-        "types": "./types/ffi_deno.d.ts",
-        "default": "./esm/ffi_deno.js"
+        "types": "./types/bun.d.ts",
+        "default": "./esm/bun.js"
       },
       "default": {
-        "types": "./types/ffi_deno.d.ts",
-        "default": "./esm/ffi_deno.js"
+        "types": "./types/bun.d.ts",
+        "default": "./esm/bun.js"
       }
     },
-    "./ffi-bun": {
+    "./deno": {
       "import": {
-        "types": "./types/ffi_bun.d.ts",
-        "default": "./esm/ffi_bun.js"
+        "types": "./types/deno.d.ts",
+        "default": "./esm/deno.js"
       },
       "default": {
-        "types": "./types/ffi_bun.d.ts",
-        "default": "./esm/ffi_bun.js"
+        "types": "./types/deno.d.ts",
+        "default": "./esm/deno.js"
       }
     },
-    "./ffi-node": {
+    "./node": {
       "import": {
-        "types": "./types/ffi_node.d.ts",
-        "default": "./esm/ffi_node.js"
+        "types": "./types/node.d.ts",
+        "default": "./esm/node.js"
       },
       "default": {
-        "types": "./types/ffi_node.d.ts",
-        "default": "./esm/ffi_node.js"
+        "types": "./types/node.d.ts",
+        "default": "./esm/node.js"
       }
     },
-    "./ffi-txiki": {
+    "./txiki": {
       "import": {
-        "types": "./types/ffi_txiki.d.ts",
-        "default": "./esm/ffi_txiki.js"
+        "types": "./types/txiki.d.ts",
+        "default": "./esm/txiki.js"
       },
       "default": {
-        "types": "./types/ffi_txiki.d.ts",
-        "default": "./esm/ffi_txiki.js"
+        "types": "./types/txiki.d.ts",
+        "default": "./esm/txiki.js"
       }
     }
   },

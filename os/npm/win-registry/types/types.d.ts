@@ -125,6 +125,8 @@ export interface KeyInfo {
     maxValueLength: number;
     /** Time of the last write to the key as a Windows file time, when available. */
     lastWriteTime?: number;
+    /** Last write timestamp in Unix epoch milliseconds, or `null` when unavailable. */
+    lastWrittenUnixMs?: number | null;
 }
 /**
  * Public registry key contract used by `Registry` and `RegistryKey`. Opened and created keys own a native handle.
@@ -155,6 +157,8 @@ export interface Key {
     readonly path: string;
     /** Whether the key was newly created rather than opened. */
     readonly created: boolean;
+    /** Whether this key has been closed. Predefined roots never report closed. */
+    readonly closed: boolean;
     /**
      * Closes the key and releases its native handle.
      */
@@ -213,7 +217,7 @@ export interface Key {
     getValue(name: string, buffer?: Uint8Array): {
         data: Uint8Array;
         type: number;
-    };
+    } | null;
     /**
      * Reads a `REG_SZ` or `REG_EXPAND_SZ` value as a string.
      *
@@ -242,6 +246,16 @@ export interface Key {
      * @returns The 64-bit value.
      */
     getInt64(name: string): bigint;
+    /**
+     * Reads a `REG_DWORD` value as an unsigned 32-bit number (alias of the
+     * corrected unsigned {@linkcode getInt32}).
+     */
+    getUint32(name: string): number;
+    /**
+     * Reads a `REG_QWORD` value as an unsigned 64-bit bigint (alias of the
+     * corrected unsigned {@linkcode getInt64}).
+     */
+    getUint64(name: string): bigint;
     /**
      * Reads a `REG_BINARY` value as a byte array.
      *
@@ -300,6 +314,27 @@ export interface Key {
      * @param value The 64-bit integer value.
      */
     setInt64(name: string, value: bigint): void;
+    /**
+     * Writes an unsigned 32-bit integer as a `REG_DWORD` value.
+     *
+     * @throws {RangeError} When `value` is not an integer in `0..0xFFFFFFFF`.
+     */
+    setUint32(name: string, value: number): void;
+    /**
+     * Writes an unsigned 64-bit integer as a `REG_QWORD` value.
+     *
+     * @throws {RangeError} When `value` is outside `0n..0xFFFFFFFFFFFFFFFFn`.
+     */
+    setUint64(name: string, value: bigint): void;
+    /**
+     * Deletes a child key of this key and all of its descendants recursively.
+     *
+     * @param name The name of the child key to delete.
+     * @returns `true` when a key tree was deleted, `false` when absent.
+     * @throws {RegistryError} With `.code` `"VAEL_WIN32_ACCESS_DENIED"` or
+     *   `"VAEL_WIN32_SYSTEM"` on any non-not-found failure.
+     */
+    deleteTree(name: string): boolean;
     /**
      * Returns summary information about this key.
      *
@@ -409,7 +444,57 @@ export declare function multiStringToWide(arr: string[]): Uint8Array;
 export declare function parseRegistryPath(path: string): {
     hkey: bigint;
     subKey: string;
+    root: RootKeyName;
+    subkey: string;
 };
+/** Short predefined root-hive name, as used by `vael:win32/registry`. */
+export type RootKeyName = "HKCR" | "HKCU" | "HKLM" | "HKU" | "HKPD" | "HKCC";
+/**
+ * Discriminated registry value matching `vael:win32/registry`'s `RegValue`.
+ */
+export type RegValue = {
+    type: "sz";
+    value: string;
+} | {
+    type: "expand-sz";
+    value: string;
+} | {
+    type: "multi-sz";
+    value: string[];
+} | {
+    type: "binary";
+    value: Uint8Array;
+} | {
+    type: "dword";
+    value: number;
+} | {
+    type: "qword";
+    value: bigint;
+};
+/** Named typed registry value returned by `listValues`. */
+export interface NamedRegValue {
+    readonly name: string;
+    readonly data: RegValue;
+}
+/** Key statistics matching `vael:win32/registry`'s `KeyStat`. */
+export interface KeyStat {
+    readonly subkeyCount: number;
+    readonly valueCount: number;
+    readonly maxSubkeyLen: number;
+    readonly maxValueNameLen: number;
+    readonly maxValueLen: number;
+    readonly lastWrittenUnixMs: number | null;
+}
+/**
+ * Rejects NUL bytes and non-strings in registry key/value names.
+ *
+ * @param label Value name used in the error.
+ * @param value Candidate name.
+ * @throws {TypeError} When `value` is not a string or contains NUL.
+ *
+ * @internal
+ */
+export declare function assertRegistryName(label: string, value: string): void;
 /**
  * Advanced backend contract implemented by runtime-specific FFI layers. Most applications should use `Registry`.
  *

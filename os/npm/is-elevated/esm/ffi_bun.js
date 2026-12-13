@@ -1,16 +1,24 @@
 /**
  * Implements native Windows elevation detection through Bun FFI.
  *
+ * `bun:ffi` is resolved synchronously through `process.getBuiltinModule` on
+ * first use, so importing this module never blocks or loads native code.
+ *
  * @module @neotales/is-elevated/ffi_bun
  * @internal
  */
-const specifier = "bun:ffi";
-let ffi;
-try {
-    ffi = await import(/* @vite-ignore */ specifier);
-}
-catch (cause) {
-    throw new Error("Unable to load bun:ffi. See https://github.com/neotales/js-os/blob/dev/os/jsr/is-elevated/README.md#runtime-support", { cause });
+import { elevationError } from "./errors.js";
+let ffiCache;
+function bunFfi() {
+    if (ffiCache !== undefined)
+        return ffiCache;
+    const proc = globalThis.process;
+    const mod = proc?.getBuiltinModule?.("bun:ffi");
+    if (!mod || typeof mod.dlopen !== "function") {
+        throw elevationError("VAEL_UNSUPPORTED_RUNTIME", "Unable to load bun:ffi. Run this backend in Bun.");
+    }
+    ffiCache = mod;
+    return mod;
 }
 let elevated;
 /**
@@ -19,10 +27,10 @@ let elevated;
  * @param cache - Whether to reuse the result from the first evaluation.
  * @returns Whether the process has elevated privileges.
  */
-export function evalIsProcessElevated(cache = true) {
+export function evalIsProcessElevated(cache = false) {
     if (cache && elevated !== undefined)
         return elevated;
-    const { FFIType, dlopen, ptr } = ffi;
+    const { FFIType, dlopen, ptr } = bunFfi();
     const advapi32 = dlopen("Advapi32.dll", {
         OpenProcessToken: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.bool },
         GetTokenInformation: {
@@ -41,14 +49,18 @@ export function evalIsProcessElevated(cache = true) {
         const tokenHandle = new BigUint64Array(1);
         const opened = advapi32.symbols.OpenProcessToken(kernel32.symbols.GetCurrentProcess(), TOKEN_QUERY, ptr(tokenHandle));
         if (!opened)
-            throw new Error("Failed to open process token");
+            throw elevationError("VAEL_WIN32_SYSTEM", "Failed to open process token");
         try {
             const tokenInfo = new Uint8Array(4);
             const returnLength = new Uint32Array(1);
             const result = advapi32.symbols.GetTokenInformation(tokenHandle[0], TOKEN_ELEVATION, ptr(tokenInfo), 4, ptr(returnLength));
-            if (!result)
-                throw new Error(`Failed to get token information (${kernel32.symbols.GetLastError()})`);
-            elevated = tokenInfo[0] !== 0;
+            // Post-call reads keep every FFI buffer observably alive until the
+            // native calls above have returned.
+            const retained = tokenHandle.byteLength + tokenInfo.byteLength + returnLength.byteLength;
+            if (!result) {
+                throw elevationError("VAEL_WIN32_SYSTEM", `Failed to get token information (${kernel32.symbols.GetLastError()})`);
+            }
+            elevated = tokenInfo[0] !== 0 || retained < 0;
             return elevated;
         }
         finally {

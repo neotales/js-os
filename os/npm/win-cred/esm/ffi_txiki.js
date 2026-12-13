@@ -9,7 +9,6 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import { createTxikiBackend } from "./txiki_bindings.js";
 /**
  * Imports `tjs:ffi` through a variable specifier so the module is never
@@ -35,30 +34,53 @@ async function loadTxikiFfi() {
         throw new Error(`Failed to load "${specifier}", which is only available inside the txiki.js runtime: ${reason}`, { cause: error });
     }
 }
-const registry = createTxikiBackend(await loadTxikiFfi());
+let impl;
+let loading;
 /**
- * Eagerly opens `advapi32.dll` and `kernel32.dll` through `tjs:ffi`.
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
  *
- * Call this at startup to fail fast when a native library is unavailable;
- * otherwise the libraries load lazily on the first backend call. Repeated
- * calls are no-ops while the backend stays open.
- *
- * @throws {Error} If a library cannot be loaded.
+ * Zero top-level await: this module is inert until this async loader runs.
  */
-export const open = registry.open;
+export async function loadTxikiBackendAsync() {
+    loading ??= loadTxikiFfi().then((ffi) => {
+        impl = createTxikiBackend(ffi);
+        return impl;
+    });
+    return (await loading).backend;
+}
+function requireImpl() {
+    if (impl === undefined) {
+        throw new Error("txiki Credential Manager backend is not loaded; await loadTxikiBackendAsync() first.");
+    }
+    return impl;
+}
+/** Eagerly opens `advapi32.dll` and `kernel32.dll` through `tjs:ffi`. */
+export function open() {
+    requireImpl().open();
+}
+/** Reports whether the backend currently holds opened native libraries. */
+export function isOpened() {
+    return impl?.isOpened() ?? false;
+}
+/** Unloads `advapi32.dll` and `kernel32.dll` so a later {@link open} starts from a clean state. */
+export function close() {
+    impl?.close();
+}
 /**
- * Reports whether the backend currently holds opened native libraries.
- *
- * @returns `true` after a successful {@link open} or lazy load and before {@link close}.
+ * The txiki.js implementation of the {@link WinCredentials} contract, backed
+ * by `advapi32.dll`. Load it with {@link loadTxikiBackendAsync} first.
  */
-export const isOpened = registry.isOpened;
-/**
- * Unloads `advapi32.dll` and `kernel32.dll` so a later {@link open} starts from
- * a clean state. Safe to call when the backend was never opened.
- */
-export const close = registry.close;
-/**
- * The txiki.js implementation of the {@link WinCredentials} contract, backed by
- * `advapi32.dll`. The libraries open lazily on the first call.
- */
-export const backend = registry.backend;
+export const backend = {
+    write(credential, flags) {
+        requireImpl().backend.write(credential, flags);
+    },
+    read(targetName, type) {
+        return requireImpl().backend.read(targetName, type);
+    },
+    delete(targetName, type) {
+        return requireImpl().backend.delete(targetName, type);
+    },
+    enumerate(filter, flags) {
+        return requireImpl().backend.enumerate(filter, flags);
+    },
+};

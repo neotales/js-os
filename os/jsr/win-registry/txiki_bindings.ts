@@ -155,9 +155,7 @@ export function createTxikiBackend(
       );
 
       if (code !== ERROR_SUCCESS) {
-        throw new RegistryError(
-          `RegOpenKeyExW failed for "${subKey}" with error code ${code}`,
-        );
+        throw RegistryError.fromStatus("RegOpenKeyExW", code);
       }
 
       return readU64(resultBuf);

@@ -1,9 +1,14 @@
 /**
  * Implements native Windows elevation detection through Bun FFI.
  *
+ * `bun:ffi` is resolved synchronously through `process.getBuiltinModule` on
+ * first use, so importing this module never blocks or loads native code.
+ *
  * @module @neotales/is-elevated/ffi_bun
  * @internal
  */
+
+import { elevationError } from "./errors.ts";
 
 interface BunFfiLibrary {
   symbols: Record<string, (...args: unknown[]) => unknown>;
@@ -19,16 +24,20 @@ interface BunFfiModule {
   ptr(value: ArrayBufferView): unknown;
 }
 
-const specifier = "bun:ffi";
-let ffi: BunFfiModule;
+let ffiCache: BunFfiModule | undefined;
 
-try {
-  ffi = await import(/* @vite-ignore */ specifier) as BunFfiModule;
-} catch (cause) {
-  throw new Error(
-    "Unable to load bun:ffi. See https://github.com/neotales/js-os/blob/dev/os/jsr/is-elevated/README.md#runtime-support",
-    { cause },
-  );
+function bunFfi(): BunFfiModule {
+  if (ffiCache !== undefined) return ffiCache;
+  const proc = (globalThis as { process?: { getBuiltinModule?: (s: string) => unknown } }).process;
+  const mod = proc?.getBuiltinModule?.("bun:ffi") as BunFfiModule | undefined;
+  if (!mod || typeof mod.dlopen !== "function") {
+    throw elevationError(
+      "VAEL_UNSUPPORTED_RUNTIME",
+      "Unable to load bun:ffi. Run this backend in Bun.",
+    );
+  }
+  ffiCache = mod;
+  return mod;
 }
 
 let elevated: boolean | undefined;
@@ -39,11 +48,10 @@ let elevated: boolean | undefined;
  * @param cache - Whether to reuse the result from the first evaluation.
  * @returns Whether the process has elevated privileges.
  */
-export function evalIsProcessElevated(cache = true): boolean {
-  if (cache && elevated !== undefined)
-    return elevated;
+export function evalIsProcessElevated(cache = false): boolean {
+  if (cache && elevated !== undefined) return elevated;
 
-  const { FFIType, dlopen, ptr } = ffi;
+  const { FFIType, dlopen, ptr } = bunFfi();
   const advapi32 = dlopen("Advapi32.dll", {
     OpenProcessToken: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.bool },
     GetTokenInformation: {
@@ -68,7 +76,7 @@ export function evalIsProcessElevated(cache = true): boolean {
     );
 
     if (!opened)
-      throw new Error("Failed to open process token");
+      throw elevationError("VAEL_WIN32_SYSTEM", "Failed to open process token");
 
     try {
       const tokenInfo = new Uint8Array(4);
@@ -80,12 +88,18 @@ export function evalIsProcessElevated(cache = true): boolean {
         4,
         ptr(returnLength),
       );
+      // Post-call reads keep every FFI buffer observably alive until the
+      // native calls above have returned.
+      const retained = tokenHandle.byteLength + tokenInfo.byteLength + returnLength.byteLength;
 
-      if (!result)
-        throw new Error(`Failed to get token information (${kernel32.symbols.GetLastError()})`);
+      if (!result) {
+        throw elevationError(
+          "VAEL_WIN32_SYSTEM",
+          `Failed to get token information (${kernel32.symbols.GetLastError()})`,
+        );
+      }
 
-      elevated = tokenInfo[0] !== 0;
-
+      elevated = tokenInfo[0] !== 0 || retained < 0;
       return elevated;
     } finally {
       kernel32.symbols.CloseHandle(tokenHandle[0]);

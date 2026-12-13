@@ -64,10 +64,14 @@ export class KeychainHandle {
    * const handle = new KeychainHandle("deno", 0n);
    * ```
    */
+  /** Runtime that owns this handle. */
+  readonly runtime: KeychainRuntime;
+
   constructor(
-    readonly runtime: KeychainRuntime,
+    runtime: KeychainRuntime,
     pointer: unknown,
   ) {
+    this.runtime = runtime;
     this.#pointer = pointer;
   }
 
@@ -143,7 +147,7 @@ export interface DarwinKeychainBackend {
    * DarwinKeychain.saveSecretBytes("service", "account", new Uint8Array([1]));
    * ```
    */
-  saveSecretBytes(service: string, account: string, secret: Uint8Array): void;
+  saveSecretBytes(service: string, account: string, secret: Uint8Array, options?: KeychainOptions): void;
   /**
    * Removes a generic-password secret.
    *
@@ -171,6 +175,11 @@ export interface DarwinKeychainBackend {
    * ```
    */
   listSecrets?: (service: string) => SecretRecord[];
+  /**
+   * Lists metadata-only items for a service without reading secret bytes,
+   * when the backend supports attribute-only enumeration.
+   */
+  listItems?: (service?: string) => KeychainItem[];
 }
 
 /**
@@ -191,3 +200,32 @@ export const DARWIN: boolean = (typeof globalThis.process !== "undefined" &&
       .navigator?.platform === "MacIntel" ||
   (globalThis as { navigator?: { userAgentData?: { platform?: string } } })
       .navigator?.userAgentData?.platform === "macOS";
+
+/**
+ * Optional Keychain item attributes matching `vael:darwin/keychain`.
+ */
+export interface KeychainOptions {
+  /** Human-readable item label (`kSecAttrLabel`). */
+  label?: string;
+  /** Optional item comment (`kSecAttrComment`). */
+  comment?: string;
+  /** Optional Keychain access group (`kSecAttrAccessGroup`). */
+  accessGroup?: string;
+}
+
+/**
+ * Keychain generic-password metadata returned by `listSecrets`
+ * (never contains secret bytes), matching `vael:darwin/keychain`.
+ */
+export interface KeychainItem {
+  /** Service attribute (`kSecAttrService`). */
+  readonly service: string;
+  /** Account attribute (`kSecAttrAccount`). */
+  readonly account: string;
+  /** Optional label (`kSecAttrLabel`), or `null` when unavailable. */
+  readonly label: string | null;
+  /** Optional comment (`kSecAttrComment`), or `null` when unavailable. */
+  readonly comment: string | null;
+  /** Optional access group (`kSecAttrAccessGroup`), or `null` when unavailable. */
+  readonly accessGroup: string | null;
+}

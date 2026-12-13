@@ -44,29 +44,62 @@ async function loadTxikiFfi(): Promise<TxikiFfiModule> {
   }
 }
 
-const keychain = createTxikiKeychainBackend(await loadTxikiFfi());
+type Impl = ReturnType<typeof createTxikiKeychainBackend>;
+let impl: Impl | undefined;
+let loading: Promise<Impl> | undefined;
 
 /**
- * Eagerly opens Security.framework and CoreFoundation through `tjs:ffi`.
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
  *
- * @throws {Error} If a framework cannot be loaded.
+ * Zero top-level await: this module is inert until this async loader runs.
  */
-export const open: () => void = keychain.open;
+export async function loadTxikiBackendAsync(): Promise<DarwinKeychainBackend> {
+  loading ??= loadTxikiFfi().then((ffi) => {
+    impl = createTxikiKeychainBackend(ffi);
+    return impl;
+  });
+  return (await loading).backend;
+}
 
-/**
- * Reports whether the backend currently holds opened frameworks.
- *
- * @returns `true` after a successful {@link open} or lazy load and before {@link close}.
- */
-export const isOpened: () => boolean = keychain.isOpened;
+function requireImpl(): Impl {
+  if (impl === undefined) {
+    throw new Error("txiki Keychain backend is not loaded; await loadTxikiBackendAsync() first.");
+  }
+  return impl;
+}
 
-/**
- * Unloads both frameworks so a later {@link open} starts from a clean state.
- */
-export const close: () => void = keychain.close;
+/** Eagerly opens Security.framework and CoreFoundation through `tjs:ffi`. */
+export function open(): void {
+  requireImpl().open();
+}
+
+/** Reports whether the backend currently holds opened frameworks. */
+export function isOpened(): boolean {
+  return impl?.isOpened() ?? false;
+}
+
+/** Unloads both frameworks so a later {@link open} starts from a clean state. */
+export function close(): void {
+  impl?.close();
+}
 
 /**
  * The txiki.js implementation of the {@link DarwinKeychainBackend} contract,
- * backed by Security.framework. The frameworks open lazily on the first call.
+ * backed by Security.framework. Load it with {@link loadTxikiBackendAsync}.
  */
-export const backend: DarwinKeychainBackend = keychain.backend;
+export const backend: DarwinKeychainBackend = {
+  getSecretBytes(service, account) {
+    return requireImpl().backend.getSecretBytes(service, account);
+  },
+  saveSecretBytes(service, account, secret, options) {
+    requireImpl().backend.saveSecretBytes(service, account, secret, options);
+  },
+  removeSecret(service, account) {
+    return requireImpl().backend.removeSecret(service, account);
+  },
+  listSecrets(service) {
+    const resolved = requireImpl().backend;
+    if (resolved.listSecrets === undefined) throw new Error("Keychain enumeration is unavailable in this runtime.");
+    return resolved.listSecrets(service);
+  },
+};

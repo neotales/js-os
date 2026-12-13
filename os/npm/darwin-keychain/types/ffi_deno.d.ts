@@ -3,7 +3,6 @@
  *
  * @module @neotales/darwin-keychain
  */
-import "./_dnt.polyfills.js";
 import { type DarwinKeychainBackend, type GenericPassword, KeychainHandle, type SecretRecord } from "./types.js";
 export declare const backend: DarwinKeychainBackend;
 type KeychainApi = {

@@ -1,12 +1,17 @@
 import { deepStrictEqual as equal, ok } from "@neotales/assert";
-import { test } from "@neotales/test";
+import { test, testAsync } from "@neotales/test";
 import {
   getSecret,
   getSecretString,
+  getSecretStringSync,
+  getSecretSync,
   isAvailable,
   listSecrets,
+  listSecretsSync,
   removeSecret,
+  removeSecretSync,
   saveSecret,
+  saveSecretSync,
 } from "./mod.ts";
 import {
   Gio,
@@ -127,34 +132,34 @@ test("linux-libsecret::native FFI defers unsupported errors", (t) => {
 test("linux-libsecret::unavailable root API throws on every platform", (t) => {
   if (isAvailable()) t.skip("the native libsecret backend is available");
   equal(isAvailable(), false);
-  expectError(() => getSecret("service", "account"), /libsecret/i);
-  expectError(() => getSecretString("service", "account"), /libsecret/i);
-  expectError(() => removeSecret("service", "account"), /libsecret/i);
-  expectError(() => listSecrets("service"), /libsecret/i);
-  expectError(() => saveSecret("service", "account", "secret"), /libsecret/i);
+  expectError(() => getSecretSync("service", "account"), /libsecret/i);
+  expectError(() => getSecretStringSync("service", "account"), /libsecret/i);
+  expectError(() => removeSecretSync("service", "account"), /libsecret/i);
+  expectError(() => listSecretsSync("service"), /libsecret/i);
+  expectError(() => saveSecretSync("service", "account", "secret"), /libsecret/i);
 });
 
 test("linux-libsecret::empty service and account are rejected on every platform", () => {
-  expectError(() => getSecret("", "account"), /service must not be empty/);
-  expectError(() => getSecret("service", ""), /account must not be empty/);
-  expectError(() => saveSecret("", "account", "secret"), /service must not be empty/);
-  expectError(() => removeSecret("service", ""), /account must not be empty/);
-  expectError(() => listSecrets(""), /service must not be empty/);
+  expectError(() => getSecretSync("", "account"), /service must not be empty/);
+  expectError(() => getSecretSync("service", ""), /account must not be empty/);
+  expectError(() => saveSecretSync("", "account", "secret"), /service must not be empty/);
+  expectError(() => removeSecretSync("service", ""), /account must not be empty/);
+  expectError(() => listSecretsSync(""), /service must not be empty/);
 });
 
 test("linux-libsecret::invalid text is rejected before any native call", (t) => {
-  expectError(() => saveSecret("service", "account", "a\0b"), /NUL/);
-  expectError(() => listSecrets("service\0"), /NUL/);
-  expectError(() => getSecret("service\0", "account"), /NUL/);
+  expectError(() => saveSecretSync("service", "account", "a\0b"), /NUL/);
+  expectError(() => listSecretsSync("service\0"), /NUL/);
+  expectError(() => getSecretSync("service\0", "account"), /NUL/);
   if (typeof TextDecoder === "undefined") {
     t.skip("TextDecoder is unavailable; byte-secret validation cannot run");
   }
   expectError(
-    () => saveSecret("service", "account", new Uint8Array([0xff])),
+    () => saveSecretSync("service", "account", new Uint8Array([0xff])),
     /valid UTF-8/,
   );
   expectError(
-    () => saveSecret("service", "account", new Uint8Array([0x41, 0x00])),
+    () => saveSecretSync("service", "account", new Uint8Array([0x41, 0x00])),
     /NUL/,
   );
 });
@@ -195,18 +200,19 @@ test("linux-libsecret::Deno without --allow-ffi reports the keyring as unavailab
   }
 });
 
-test("linux-libsecret::set/get/list/delete roundtrip (dangerous)", (t) => {
+testAsync("linux-libsecret::set/get/list/delete roundtrip (dangerous)", async (t) => {
   if (!LINUX || !dangerousMutations() || !isAvailable()) {
     t.skip("destructive keyring mutations are not enabled");
   }
   const service = "neotales-js-linux-libsecret-test";
   const account = `acct-${Date.now()}`;
   try {
-    saveSecret(service, account, "top-secret");
-    equal(getSecretString(service, account), "top-secret");
-    equal(getSecret(service, account) instanceof Uint8Array, true);
-    equal(listSecrets(service).some((record) => record.account === account), true);
-    equal(removeSecret(service, account), true);
+    await saveSecret(service, account, "top-secret");
+    equal(await getSecretString(service, account), "top-secret");
+    equal((await getSecret(service, account)) instanceof Uint8Array, true);
+    equal((await listSecrets(service)).some((record) => record.account === account), true);
+    equal((await listSecrets(service)).some((record) => "secret" in record), false);
+    equal(await removeSecret(service, account), true);
   } catch (error) {
     const message = error instanceof Error ? error.message.toLowerCase() : String(error);
     if (

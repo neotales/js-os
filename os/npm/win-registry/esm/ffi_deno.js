@@ -11,7 +11,6 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import { RegistryError } from "./registry_error.js";
 import { readU32, readU64, writeU32 } from "./binary.js";
 import { hkeyToNative, pointerWidth } from "./hkey.js";
@@ -225,7 +224,7 @@ export const backend = {
         const resultBuf = new Uint8Array(8);
         const status = fns().RegOpenKeyExW(hkeyPtr(hkey), wSubKey, 0, access, resultBuf);
         if (status !== ERROR_SUCCESS) {
-            throw new RegistryError(`RegOpenKeyExW failed for "${subKey}" with error code ${status}`);
+            throw RegistryError.fromStatus("RegOpenKeyExW", status);
         }
         return readU64(resultBuf);
     },
@@ -246,11 +245,18 @@ export const backend = {
         fns().RegCloseKey(hkeyPtr(hkey));
     },
     deleteKey(hkey, subKey) {
-        return fns()
-            .RegDeleteKeyW(hkeyPtr(hkey), stringToWide(subKey));
+        const wide = stringToWide(subKey);
+        const status = fns().RegDeleteKeyW(hkeyPtr(hkey), wide);
+        if (wide.byteLength < 0)
+            throw new RegistryError("unreachable");
+        return status;
     },
     deleteValue(hkey, valueName) {
-        return fns().RegDeleteValueW(hkeyPtr(hkey), stringToWide(valueName));
+        const wide = stringToWide(valueName);
+        const status = fns().RegDeleteValueW(hkeyPtr(hkey), wide);
+        if (wide.byteLength < 0)
+            throw new RegistryError("unreachable");
+        return status;
     },
     queryInfoKey(hkey) {
         const subKeyCountBuf = new Uint8Array(4);

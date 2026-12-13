@@ -43,11 +43,34 @@ async function loadTxikiFfi(): Promise<TxikiFfiModule> {
   }
 }
 
-const ffi: TxikiFfiModule = await loadTxikiFfi();
-const registry: ReturnType<typeof createTxikiBackend> = createTxikiBackend(
-  ffi,
-  await detectPointerWidth(),
-);
+type Impl = ReturnType<typeof createTxikiBackend>;
+let impl: Impl | undefined;
+let loading: Promise<Impl> | undefined;
+
+/**
+ * Loads `tjs:ffi` and constructs the txiki backend exactly once.
+ *
+ * Zero top-level await: this module is inert until this async loader runs.
+ */
+export async function loadTxikiBackendAsync(): Promise<Impl> {
+  loading ??= (async () => {
+    const ffi = await loadTxikiFfi();
+    impl = createTxikiBackend(ffi, await detectPointerWidth());
+    return impl;
+  })();
+  return await loading;
+}
+
+function requireImpl(): Impl {
+  if (impl === undefined) {
+    throw new Error("txiki Registry backend is not loaded; await loadTxikiBackendAsync() first.");
+  }
+  return impl;
+}
+
+function requireBackend(): Impl["backend"] {
+  return requireImpl().backend;
+}
 
 /**
  * Reads the txiki.js host bitness without assuming 64-bit.
@@ -96,7 +119,9 @@ async function detectPointerWidth(): Promise<PointerWidth> {
  * console.log("advapi32.dll is ready");
  * ```
  */
-export const open: () => void = registry.open;
+export function open(): void {
+  requireImpl().open();
+}
 
 /**
  * Reports whether the backend currently holds an opened native library.
@@ -111,7 +136,9 @@ export const open: () => void = registry.open;
  * console.log(isOpened());
  * ```
  */
-export const isOpened: () => boolean = registry.isOpened;
+export function isOpened(): boolean {
+  return impl?.isOpened() ?? false;
+}
 
 /**
  * Unloads `advapi32.dll` so a later {@linkcode open} starts from a clean state.
@@ -125,7 +152,9 @@ export const isOpened: () => boolean = registry.isOpened;
  * close();
  * ```
  */
-export const close: () => void = registry.close;
+export function close(): void {
+  impl?.close();
+}
 
 /**
  * The txiki.js implementation of the {@linkcode RegistryBackend} contract,
@@ -148,4 +177,35 @@ export const close: () => void = registry.close;
  * }
  * ```
  */
-export const backend = registry.backend;
+export const backend: Impl["backend"] = {
+  openKey(hkey, subKey, access) {
+    return requireBackend().openKey(hkey, subKey, access);
+  },
+  createKey(hkey, subKey, access) {
+    return requireBackend().createKey(hkey, subKey, access);
+  },
+  closeKey(hkey) {
+    requireBackend().closeKey(hkey);
+  },
+  deleteKey(hkey, subKey) {
+    return requireBackend().deleteKey(hkey, subKey);
+  },
+  deleteValue(hkey, valueName) {
+    return requireBackend().deleteValue(hkey, valueName);
+  },
+  queryInfoKey(hkey) {
+    return requireBackend().queryInfoKey(hkey);
+  },
+  enumKeyNames(hkey, index, nameBufferSize) {
+    return requireBackend().enumKeyNames(hkey, index, nameBufferSize);
+  },
+  enumValueNames(hkey, index, nameBufferSize) {
+    return requireBackend().enumValueNames(hkey, index, nameBufferSize);
+  },
+  queryValue(hkey, valueName) {
+    return requireBackend().queryValue(hkey, valueName);
+  },
+  setValue(hkey, valueName, type, data) {
+    requireBackend().setValue(hkey, valueName, type, data);
+  },
+};

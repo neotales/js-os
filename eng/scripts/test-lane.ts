@@ -347,30 +347,8 @@ function chromiumBin(): string | null {
   return null;
 }
 
-// JerryScript cannot parse top-level await. Each module keeps its production
-// facade and backend selection, but the runtime-backend region is removed at
-// build time. The default throwing backend remains and reports unavailable.
-// This is a specialization of the real module, not a substitute entrypoint.
-function noTlaFacadeRegions(): ReadonlyArray<readonly [RegExp, string]> {
-  return [
-    [/\/os\/jsr\/win-registry\/registry\.ts$/, "win-registry-runtime-backend"],
-    [/\/os\/jsr\/is-elevated\/mod\.ts$/, "is-elevated-runtime-backend"],
-    [/\/os\/jsr\/win-cred\/ffi\.ts$/, "win-cred-runtime-backend"],
-    [/\/os\/jsr\/darwin-keychain\/ffi\.ts$/, "darwin-keychain-runtime-backend"],
-    [/\/os\/jsr\/linux-libsecret\/ffi\.ts$/, "linux-libsecret-runtime-backend"],
-  ];
-}
-
-function specializeForNoTla(source: string, name: string): string {
-  const start = `// #region ${name}`;
-  const end = `// #endregion ${name}`;
-  const from = source.indexOf(start);
-  const to = source.indexOf(end);
-  if (from < 0 || to < from) {
-    throw new Error(`${name} runtime region markers are missing`);
-  }
-  return `${source.slice(0, from)}// JerryScript specialization: no top-level await and no native backend import.\n${source.slice(to + end.length)}`;
-}
+// Sources are zero-TLA by construction (lazy backend selection), so no
+// region stripping is needed for no-TLA hosts such as JerryScript.
 
 async function bundleIife(entry: string): Promise<string> {
   const out = join(buildRoot, "bundles", `${relative(join(buildRoot, "test"), entry).replaceAll("/", "_")}.iife.js`);
@@ -388,17 +366,6 @@ async function bundleIife(entry: string): Promise<string> {
           if (target == null) throw new Error(`${args.path} is not a workspace export`);
           return { path: target };
         });
-        if (lane === "jerry") {
-          for (const [filter, region] of noTlaFacadeRegions()) {
-            build.onLoad(
-              { filter },
-              (args) => ({
-                contents: specializeForNoTla(readFileSync(args.path, "utf8"), region),
-                loader: "ts",
-              }),
-            );
-          }
-        }
       },
     }],
   });

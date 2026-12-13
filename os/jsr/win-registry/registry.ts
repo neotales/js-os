@@ -4,9 +4,16 @@
  * @module
  */
 
-import type { Key, KeyInfo, RegistryBackend } from "./types.ts";
+import type { Key, KeyInfo, NamedRegValue, RegistryBackend, RegValue, RootKeyName } from "./types.ts";
 import { RegistryError } from "./registry_error.ts";
+import { dwordFromBytes, fileTimeToUnixMs, qwordFromBytes, readU32, writeU32, writeU64 } from "./binary.ts";
+import { backend as bunBackend, open as bunOpen } from "./bun_ffi.ts";
+import { backend as denoBackend, open as denoOpen } from "./ffi_deno.ts";
+import { backend as nodeBackend, open as nodeOpen } from "./ffi_node.ts";
 import {
+  assertRegistryName,
+  ERROR_ACCESS_DENIED,
+  ERROR_FILE_NOT_FOUND,
   HKEY_CLASSES_ROOT,
   HKEY_CURRENT_CONFIG,
   HKEY_CURRENT_USER,
@@ -25,8 +32,9 @@ import {
 export { RegistryError } from "./registry_error.ts";
 
 let isSupported = false;
+let driver: RegistryBackend = undefined as unknown as RegistryBackend;
 
-let driver: RegistryBackend = {
+const unsupportedDriver: RegistryBackend = {
   openKey(_hkey: bigint, _subKey: string, _access: number): bigint {
     RegistryError.throwUnsupported();
   },
@@ -81,6 +89,8 @@ let driver: RegistryBackend = {
     RegistryError.throwUnsupported();
   },
 };
+driver = unsupportedDriver;
+
 
 /** Extra runtime globals used to detect the host JavaScript runtime. */
 interface RuntimeGlobal {
@@ -112,36 +122,257 @@ function detectRuntime(): "deno" | "bun" | "tjs" | "node" | null {
   return null;
 }
 
-// #region win-registry-runtime-backend
+// Lazy driver selection: zero top-level await and no eager dlopen. The
+// first registry operation (or isRegistryAvailable) selects the backend:
+// guarded `vael:win32/registry` first under VaelJS, then Deno/Bun/Node FFI.
+// txiki.js `tjs:ffi` is async-only; sync operations there stay unsupported
+// and the async top-level helpers load the txiki backend on demand.
+
+function vaelGetter(): ((specifier: string) => unknown) | undefined {
+  const vael = (globalThis as { Vael?: { getBuiltInModule?: (s: string) => unknown } }).Vael;
+  return typeof vael?.getBuiltInModule === "function"
+    ? (specifier) => vael.getBuiltInModule!(specifier)
+    : undefined;
+}
+
+function rootNameForHkey(hkey: bigint): RootKeyName {
+  switch (hkey) {
+    case HKEY_CLASSES_ROOT: return "HKCR";
+    case HKEY_CURRENT_USER: return "HKCU";
+    case HKEY_LOCAL_MACHINE: return "HKLM";
+    case HKEY_USERS: return "HKU";
+    case HKEY_PERFORMANCE_DATA: return "HKPD";
+    case HKEY_CURRENT_CONFIG: return "HKCC";
+    default: throw new RegistryError(`Unknown registry root handle: ${hkey}`, { code: "VAEL_WIN32_INVALID_ARGUMENT" });
+  }
+}
+
+function hkeyForRootName(name: RootKeyName): bigint {
+  switch (name) {
+    case "HKCR": return HKEY_CLASSES_ROOT;
+    case "HKCU": return HKEY_CURRENT_USER;
+    case "HKLM": return HKEY_LOCAL_MACHINE;
+    case "HKU": return HKEY_USERS;
+    case "HKPD": return HKEY_PERFORMANCE_DATA;
+    case "HKCC": return HKEY_CURRENT_CONFIG;
+  }
+}
+
+interface VaelKeyLike {
+  getValueSync(name?: string | null): RegValue | null;
+  setValueSync(name: string | null | undefined, value: RegValue): void;
+  deleteValueSync(name?: string | null): boolean;
+  listKeysSync(): readonly string[];
+  listValuesSync(): readonly NamedRegValue[];
+  statSync(): { subkeyCount: number; valueCount: number; maxSubkeyLen: number; maxValueNameLen: number; maxValueLen: number; lastWrittenUnixMs: number | null };
+  close(): void;
+}
+interface VaelRegistryModule {
+  isAvailable?: () => boolean;
+  openKeySync(root: RootKeyName, subkey: string, options?: { rights?: number }): VaelKeyLike;
+  createKeySync(root: RootKeyName, subkey: string, options?: { rights?: number }): { key: VaelKeyLike; created: boolean };
+  deleteKeySync(root: RootKeyName, subkey: string): boolean;
+  deleteValueSync(root: RootKeyName, subkey: string, name?: string | null): boolean;
+}
+
+function regValueToRaw(value: RegValue): { type: number; data: Uint8Array } {
+  switch (value.type) {
+    case "sz": return { type: Types.SZ, data: stringToWide(value.value) };
+    case "expand-sz": return { type: Types.EXPAND_SZ, data: stringToWide(value.value) };
+    case "multi-sz": return { type: Types.MULTI_SZ, data: multiStringToWide(value.value) };
+    case "binary": return { type: Types.BINARY, data: value.value };
+    case "dword": {
+      if (!Number.isInteger(value.value) || value.value < 0 || value.value > 0xffffffff) throw new RangeError("dword value must be an integer in 0..0xFFFFFFFF");
+      const data = new Uint8Array(4); writeU32(data, value.value); return { type: Types.DWORD, data };
+    }
+    case "qword": {
+      if (typeof value.value !== "bigint" || value.value < 0n || value.value > 0xffffffffffffffffn) throw new RangeError("qword value must be a bigint in 0n..0xFFFFFFFFFFFFFFFFn");
+      const data = new Uint8Array(8); writeU64(data, value.value); return { type: Types.QWORD, data };
+    }
+  }
+}
+
+function rawToRegValue(type: number, data: Uint8Array): RegValue {
+  switch (type) {
+    case Types.SZ: return { type: "sz", value: wideToString(data) };
+    case Types.EXPAND_SZ: return { type: "expand-sz", value: wideToString(data) };
+    case Types.MULTI_SZ: return { type: "multi-sz", value: wideToMultiString(data) };
+    case Types.DWORD: return { type: "dword", value: dwordFromBytes(data) };
+    case Types.DWORD_BIG_ENDIAN: return { type: "dword", value: dwordFromBytes(data, true) };
+    case Types.QWORD: return { type: "qword", value: qwordFromBytes(data) };
+    default: return { type: "binary", value: data.slice() };
+  }
+}
+
+function wrapVaelRegistryError(error: unknown): RegistryError {
+  if (error instanceof RegistryError) return error;
+  const code = (error as { code?: unknown })?.code;
+  const message = error instanceof Error ? error.message : String(error);
+  return new RegistryError(message, {
+    code: typeof code === "string" ? code : "VAEL_WIN32_SYSTEM",
+    cause: error instanceof Error ? error : undefined,
+  });
+}
+
+function wrapDriver(driver: RegistryBackend): RegistryBackend {
+  const wrap = <T,>(fn: () => T): T => {
+    try {
+      return fn();
+    } catch (error) {
+      throw wrapVaelRegistryError(error);
+    }
+  };
+  return {
+    openKey: (h, sk, a) => wrap(() => driver.openKey(h, sk, a)),
+    createKey: (h, sk, a) => wrap(() => driver.createKey(h, sk, a)),
+    closeKey: (h) => wrap(() => driver.closeKey(h)),
+    deleteKey: (h, sk) => wrap(() => driver.deleteKey(h, sk)),
+    deleteValue: (h, v) => wrap(() => driver.deleteValue(h, v)),
+    queryInfoKey: (h) => wrap(() => driver.queryInfoKey(h)),
+    enumKeyNames: (h, i, n) => wrap(() => driver.enumKeyNames(h, i, n)),
+    enumValueNames: (h, i, n) => wrap(() => driver.enumValueNames(h, i, n)),
+    queryValue: (h, v) => wrap(() => driver.queryValue(h, v)),
+    setValue: (h, v, t, d) => wrap(() => driver.setValue(h, v, t, d)),
+  };
+}
+
+/** Adapts `vael:win32/registry` (object keys) to the bigint-handle backend contract. */
+function createVaelDriver(mod: VaelRegistryModule): RegistryBackend {
+  interface Entry { key: VaelKeyLike; root: RootKeyName; subkey: string }
+  const entries = new Map<bigint, Entry>();
+  let nextFake = 0x100000000n;
+  function store(key: VaelKeyLike, root: RootKeyName, subkey: string): bigint {
+    const handle = nextFake++;
+    entries.set(handle, { key, root, subkey });
+    return handle;
+  }
+  function entry(hkey: bigint): Entry {
+    const found = entries.get(hkey);
+    if (!found) throw new RegistryError("Unknown registry key handle.", { code: "VAEL_WIN32_INVALID_ARGUMENT" });
+    return found;
+  }
+  function resolve(hkey: bigint, subKey: string): { root: RootKeyName; full: string } {
+    const predefined = new Set([HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, HKEY_PERFORMANCE_DATA, HKEY_CURRENT_CONFIG]);
+    if (predefined.has(hkey)) return { root: rootNameForHkey(hkey), full: subKey };
+    const parent = entry(hkey);
+    return { root: parent.root, full: parent.subkey ? `${parent.subkey}\\${subKey}` : subKey };
+  }
+  return {
+    openKey(hkey, subKey, access) {
+      const { root, full } = resolve(hkey, subKey);
+      return store(mod.openKeySync(root, full, { rights: access }), root, full);
+    },
+    createKey(hkey, subKey, access) {
+      const { root, full } = resolve(hkey, subKey);
+      const result = mod.createKeySync(root, full, { rights: access });
+      return { handle: store(result.key, root, full), created: result.created };
+    },
+    closeKey(hkey) {
+      const found = entries.get(hkey);
+      if (!found) return;
+      entries.delete(hkey);
+      found.key.close();
+    },
+    deleteKey(hkey, subKey) {
+      const { root, full } = resolve(hkey, subKey);
+      return mod.deleteKeySync(root, full) ? 0 : ERROR_FILE_NOT_FOUND;
+    },
+    deleteValue(hkey, valueName) {
+      return entry(hkey).key.deleteValueSync(valueName) ? 0 : ERROR_FILE_NOT_FOUND;
+    },
+    queryInfoKey(hkey) {
+      const stat = entry(hkey).key.statSync();
+      return {
+        subKeyCount: stat.subkeyCount,
+        maxSubKeyLength: stat.maxSubkeyLen,
+        valueCount: stat.valueCount,
+        maxValueNameLength: stat.maxValueNameLen,
+        maxValueLength: stat.maxValueLen,
+        lastWriteTime: 0,
+      };
+    },
+    enumKeyNames(hkey, index) {
+      return entry(hkey).key.listKeysSync()[index] ?? null;
+    },
+    enumValueNames(hkey, index) {
+      return entry(hkey).key.listValuesSync()[index]?.name ?? null;
+    },
+    queryValue(hkey, valueName) {
+      const value = entry(hkey).key.getValueSync(valueName);
+      return value === null ? null : regValueToRaw(value);
+    },
+    setValue(hkey, valueName, type, data) {
+      entry(hkey).key.setValueSync(valueName, rawToRegValue(type, data));
+    },
+  };
+}
 const runtime = detectRuntime();
 
-const isWindowsPlatform = (runtime === "deno" && Deno.build.os === "windows") ||
+const isWindowsPlatform = (runtime === "deno" && typeof Deno !== "undefined" && Deno.build.os === "windows") ||
   (runtime === "tjs" &&
     globalRuntime.navigator?.userAgentData?.platform === "Windows") ||
   ((runtime === "bun" || runtime === "node") &&
-    globalRuntime.process?.platform === "win32");
+    globalRuntime.process?.platform === "win32") ||
+  vaelGetter() !== undefined;
 
-if (isWindowsPlatform) {
+let driverProbed = false;
+
+function ensureDriver(): void {
+  if (driverProbed) return;
+  driverProbed = true;
+  const getter = vaelGetter();
+  if (getter !== undefined) {
+    // Under VaelJS only the guarded native module is used; denial (undefined)
+    // never falls back to process.getBuiltinModule or Deno aliases.
+    const mod = getter("vael:win32/registry") as VaelRegistryModule | undefined;
+    if (mod && typeof mod.openKeySync === "function") {
+      let available = true;
+      try {
+        available = typeof mod.isAvailable !== "function" || mod.isAvailable();
+      } catch {
+        available = false;
+      }
+      if (available) {
+        driver = wrapDriver(createVaelDriver(mod));
+        isSupported = true;
+      }
+    }
+    return;
+  }
+  if (!isWindowsPlatform) return;
   try {
-    const backend: { backend: RegistryBackend; open(): void } = runtime === "deno"
-      ? await import("./ffi_deno.ts")
-      : runtime === "bun"
-      ? await import("./bun_ffi.ts")
-      : runtime === "tjs"
-      ? await import("./ffi_txiki.ts")
-      : await import("./ffi_node.ts");
-    // Backends load their native library lazily, so a successful module
-    // import does not prove FFI works. Probe the backend module's exported
-    // open() before replacing the default throwing driver. A failed probe
-    // leaves the default backend and reports unavailable.
-    backend.open();
-    driver = backend.backend;
+    if (runtime === "deno") { denoOpen(); driver = denoBackend; }
+    else if (runtime === "bun") { bunOpen(); driver = bunBackend; }
+    else if (runtime === "node") { nodeOpen(); driver = nodeBackend; }
+    else return; // txiki: async-only backend, loaded by async helpers
     isSupported = true;
   } catch {
-    // The FFI backend requires native access and a loadable Windows library.
+    driver = unsupportedDriver;
+    isSupported = false;
   }
 }
-// #endregion win-registry-runtime-backend
+
+function drv(): RegistryBackend {
+  ensureDriver();
+  return driver;
+}
+
+async function ensureDriverAsync(): Promise<RegistryBackend> {
+  ensureDriver();
+  if (isSupported) return driver;
+  if (runtime === "tjs") {
+    const mod = await import("./ffi_txiki.ts") as {
+      backend: RegistryBackend;
+      open(): void;
+      loadTxikiBackendAsync(): Promise<unknown>;
+    };
+    await mod.loadTxikiBackendAsync();
+    mod.open();
+    driver = mod.backend;
+    isSupported = true;
+  }
+  return driver;
+}
 
 /**
  * Returns whether a Windows Registry backend is available in the current
@@ -159,7 +390,13 @@ if (isWindowsPlatform) {
  * ```
  */
 export function isRegistryAvailable(): boolean {
+  ensureDriver();
   return isSupported;
+}
+
+/** Alias of {@linkcode isRegistryAvailable} matching `vael:win32/registry`. */
+export function isAvailable(): boolean {
+  return isRegistryAvailable();
 }
 
 /**
@@ -220,6 +457,16 @@ export class RegistryKey implements Key {
   }
 
   /**
+   * Whether this key has been closed.
+   *
+   * @returns `true` after {@linkcode close} on an owned key. Predefined root
+   * keys are never closed because closing them is a no-op.
+   */
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  /**
    * Checks whether the underlying native handle is null.
    *
    * @returns `true` when the key does not reference a valid native handle.
@@ -263,10 +510,14 @@ export class RegistryKey implements Key {
    * ```
    */
   close(): void {
-    if (!isSupported) RegistryError.throwUnsupported();
-    if (!this.#closed && !this.#isPredefined()) {
-      driver.closeKey(this.#handle);
-      this.#closed = true;
+    if (this.#closed || this.#isPredefined()) return;
+    this.#closed = true;
+    if (!isSupported && driver === unsupportedDriver) return;
+    try {
+      drv().closeKey(this.#handle);
+    } catch {
+      // Idempotent cleanup: closing an unsupported or already-released
+      // handle must never throw (also keeps [Symbol.dispose] safe).
     }
   }
 
@@ -321,7 +572,8 @@ export class RegistryKey implements Key {
    */
   openKey(path: string, access: number = Rights.READ): Key {
     this.#ensureOpen();
-    const handle = driver.openKey(this.#handle, path, access);
+    assertRegistryName("subkey path", path);
+    const handle = drv().openKey(this.#handle, path, access);
     return new RegistryKey(
       handle,
       this.#path ? `${this.#path}\\${path}` : path,
@@ -348,7 +600,8 @@ export class RegistryKey implements Key {
    */
   createKey(path: string, access: number = Rights.ALL_ACCESS): Key {
     this.#ensureOpen();
-    const result = driver.createKey(this.#handle, path, access);
+    assertRegistryName("subkey path", path);
+    const result = drv().createKey(this.#handle, path, access);
     return new RegistryKey(
       result.handle,
       this.#path ? `${this.#path}\\${path}` : path,
@@ -372,7 +625,8 @@ export class RegistryKey implements Key {
    */
   deleteKey(name: string): boolean {
     this.#ensureOpen();
-    return driver.deleteKey(this.#handle, name) === 0;
+    assertRegistryName("subkey name", name);
+    return deleteStatusToBoolean("RegDeleteKeyW", drv().deleteKey(this.#handle, name));
   }
 
   /**
@@ -391,7 +645,34 @@ export class RegistryKey implements Key {
    */
   deleteValue(name: string): boolean {
     this.#ensureOpen();
-    return driver.deleteValue(this.#handle, name) === 0;
+    assertRegistryName("value name", name);
+    return deleteStatusToBoolean("RegDeleteValueW", drv().deleteValue(this.#handle, name));
+  }
+
+  /**
+   * Deletes a child key and all of its descendants recursively.
+   *
+   * @param name The name of the child key to delete.
+   * @returns `true` when a key tree was deleted, `false` when absent.
+   * @throws {RegistryError} With `.code` `"VAEL_WIN32_ACCESS_DENIED"` /
+   *   `"VAEL_WIN32_SYSTEM"` on any non-not-found failure (never swallowed).
+   */
+  deleteTree(name: string): boolean {
+    this.#ensureOpen();
+    assertRegistryName("subkey name", name);
+    let child: Key;
+    try {
+      child = this.openKey(name, Rights.ALL_ACCESS);
+    } catch (error) {
+      if (error instanceof RegistryError && error.code === "VAEL_WIN32_NOT_FOUND") return false;
+      throw error;
+    }
+    try {
+      for (const sub of child.getSubKeyNames()) child.deleteTree(sub);
+    } finally {
+      child.close();
+    }
+    return this.deleteKey(name);
   }
 
   /**
@@ -411,7 +692,7 @@ export class RegistryKey implements Key {
    */
   stat(): KeyInfo {
     this.#ensureOpen();
-    const info = driver.queryInfoKey(this.#handle);
+    const info = drv().queryInfoKey(this.#handle);
     return {
       subKeyCount: info.subKeyCount,
       maxSubKeyLength: info.maxSubKeyLength,
@@ -419,6 +700,7 @@ export class RegistryKey implements Key {
       maxValueNameLength: info.maxValueNameLength,
       maxValueLength: info.maxValueLength,
       lastWriteTime: info.lastWriteTime || undefined,
+      lastWrittenUnixMs: fileTimeToUnixMs(info.lastWriteTime),
     };
   }
 
@@ -438,13 +720,15 @@ export class RegistryKey implements Key {
    */
   getSubKeyNames(n?: number): string[] {
     this.#ensureOpen();
-    const info = driver.queryInfoKey(this.#handle);
+    const info = drv().queryInfoKey(this.#handle);
     const names: string[] = [];
     const limit = n ?? info.subKeyCount;
-    const bufSize = info.maxSubKeyLength;
+    // Bound the per-name allocation: a hostile/corrupt max length must not
+    // force an unbounded buffer allocation.
+    const bufSize = Math.min(info.maxSubKeyLength, 65536);
 
     for (let i = 0; i < limit; i++) {
-      const name = driver.enumKeyNames(this.#handle, i, bufSize);
+      const name = drv().enumKeyNames(this.#handle, i, bufSize);
       if (name === null) break;
       names.push(name);
     }
@@ -468,13 +752,13 @@ export class RegistryKey implements Key {
    */
   getValueNames(n?: number): string[] {
     this.#ensureOpen();
-    const info = driver.queryInfoKey(this.#handle);
+    const info = drv().queryInfoKey(this.#handle);
     const names: string[] = [];
     const limit = n ?? info.valueCount;
-    const bufSize = info.maxValueNameLength;
+    const bufSize = Math.min(info.maxValueNameLength, 65536);
 
     for (let i = 0; i < limit; i++) {
-      const name = driver.enumValueNames(this.#handle, i, bufSize);
+      const name = drv().enumValueNames(this.#handle, i, bufSize);
       if (name === null) break;
       names.push(name);
     }
@@ -503,14 +787,11 @@ export class RegistryKey implements Key {
   getValue(
     name: string,
     buffer?: Uint8Array,
-  ): { data: Uint8Array; type: number } {
+  ): { data: Uint8Array; type: number } | null {
     this.#ensureOpen();
-    const result = driver.queryValue(this.#handle, name);
-    if (!result) {
-      throw new RegistryError(
-        `Registry value "${name}" not found under "${this.#path}".`,
-      );
-    }
+    assertRegistryName("value name", name);
+    const result = drv().queryValue(this.#handle, name);
+    if (!result) return null;
 
     if (buffer && buffer.length >= result.data.length) {
       buffer.set(result.data);
@@ -520,6 +801,17 @@ export class RegistryKey implements Key {
       };
     }
 
+    return result;
+  }
+
+  #requireValue(name: string): { data: Uint8Array; type: number } {
+    const result = this.getValue(name);
+    if (!result) {
+      throw new RegistryError(
+        `Registry value "${name}" not found under "${this.#path}".`,
+        { code: "VAEL_WIN32_NOT_FOUND", status: ERROR_FILE_NOT_FOUND },
+      );
+    }
     return result;
   }
 
@@ -539,7 +831,7 @@ export class RegistryKey implements Key {
    * ```
    */
   getString(name: string): string {
-    const { data, type } = this.getValue(name);
+    const { data, type } = this.#requireValue(name);
     if (type !== Types.SZ && type !== Types.EXPAND_SZ) {
       throw new RegistryError(
         `Expected SZ or EXPAND_SZ but got type ${type} for "${name}".`,
@@ -564,7 +856,7 @@ export class RegistryKey implements Key {
    * ```
    */
   getMultiString(name: string): string[] {
-    const { data, type } = this.getValue(name);
+    const { data, type } = this.#requireValue(name);
     if (type !== Types.MULTI_SZ) {
       throw new RegistryError(
         `Expected MULTI_SZ but got type ${type} for "${name}".`,
@@ -592,16 +884,20 @@ export class RegistryKey implements Key {
    * ```
    */
   getInt32(name: string): number {
-    const { data, type } = this.getValue(name);
+    const { data, type } = this.#requireValue(name);
     if (type !== Types.DWORD && type !== Types.DWORD_BIG_ENDIAN) {
       throw new RegistryError(
         `Expected DWORD but got type ${type} for "${name}".`,
       );
     }
-    if (type === Types.DWORD_BIG_ENDIAN) {
-      return (data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3];
-    }
-    return data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24);
+    // Unsigned REG_DWORD: dwordFromBytes applies `>>> 0` and rejects
+    // payloads shorter than four bytes.
+    return dwordFromBytes(data, type === Types.DWORD_BIG_ENDIAN);
+  }
+
+  /** Unsigned alias of {@linkcode getInt32} (`REG_DWORD` is unsigned). */
+  getUint32(name: string): number {
+    return this.getInt32(name);
   }
 
   /**
@@ -624,14 +920,19 @@ export class RegistryKey implements Key {
    * ```
    */
   getInt64(name: string): bigint {
-    const { data, type } = this.getValue(name);
+    const { data, type } = this.#requireValue(name);
     if (type !== Types.QWORD) {
       throw new RegistryError(
         `Expected QWORD but got type ${type} for "${name}".`,
       );
     }
-    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-    return view.getBigInt64(0, true);
+    // REG_QWORD is unsigned: getBigUint64 semantics, never signed BigInt64.
+    return qwordFromBytes(data);
+  }
+
+  /** Unsigned alias of {@linkcode getInt64} (`REG_QWORD` is unsigned). */
+  getUint64(name: string): bigint {
+    return this.getInt64(name);
   }
 
   /**
@@ -650,7 +951,7 @@ export class RegistryKey implements Key {
    * ```
    */
   getBinary(name: string): Uint8Array {
-    const { data, type } = this.getValue(name);
+    const { data, type } = this.#requireValue(name);
     if (type !== Types.BINARY) {
       throw new RegistryError(
         `Expected BINARY but got type ${type} for "${name}".`,
@@ -678,7 +979,8 @@ export class RegistryKey implements Key {
    */
   setValue(name: string, data: Uint8Array, type: number): void {
     this.#ensureOpen();
-    driver.setValue(this.#handle, name, type, data);
+    assertRegistryName("value name", name);
+    drv().setValue(this.#handle, name, type, data);
   }
 
   /**
@@ -773,12 +1075,17 @@ export class RegistryKey implements Key {
    * ```
    */
   setInt32(name: string, value: number): void {
+    if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+      throw new RangeError("REG_DWORD value must be an integer in 0..0xFFFFFFFF");
+    }
     const buf = new Uint8Array(4);
-    buf[0] = value & 0xff;
-    buf[1] = (value >> 8) & 0xff;
-    buf[2] = (value >> 16) & 0xff;
-    buf[3] = (value >> 24) & 0xff;
+    writeU32(buf, value);
     this.setValue(name, buf, Types.DWORD);
+  }
+
+  /** Unsigned alias of {@linkcode setInt32}. */
+  setUint32(name: string, value: number): void {
+    this.setInt32(name, value);
   }
 
   /**
@@ -800,10 +1107,17 @@ export class RegistryKey implements Key {
    * ```
    */
   setInt64(name: string, value: bigint): void {
+    if (typeof value !== "bigint" || value < 0n || value > 0xffffffffffffffffn) {
+      throw new RangeError("REG_QWORD value must be a bigint in 0n..0xFFFFFFFFFFFFFFFFn");
+    }
     const buf = new Uint8Array(8);
-    const view = new DataView(buf.buffer);
-    view.setBigInt64(0, value, true);
+    writeU64(buf, value);
     this.setValue(name, buf, Types.QWORD);
+  }
+
+  /** Unsigned alias of {@linkcode setInt64}. */
+  setUint64(name: string, value: bigint): void {
+    this.setInt64(name, value);
   }
 }
 
@@ -852,7 +1166,7 @@ function openRegistryKey(
   if (typeof arg1 === "string") {
     const { hkey, subKey } = parseRegistryPath(arg1);
     const access = (arg2 as number | undefined) ?? Rights.READ;
-    return new RegistryKey(driver.openKey(hkey, subKey, access), arg1);
+    return new RegistryKey(drv().openKey(hkey, subKey, access), arg1);
   }
 
   return arg1.openKey(arg2 as string, arg3 ?? Rights.READ);
@@ -900,7 +1214,7 @@ function createRegistryKey(
   if (typeof arg1 === "string") {
     const { hkey, subKey } = parseRegistryPath(arg1);
     const access = (arg2 as number | undefined) ?? Rights.ALL_ACCESS;
-    const result = driver.createKey(hkey, subKey, access);
+    const result = drv().createKey(hkey, subKey, access);
     return new RegistryKey(result.handle, arg1, result.created);
   }
 
@@ -938,20 +1252,32 @@ function deleteRegistryKey(key: Key, path: string): void;
 function deleteRegistryKey(arg1: Key | string, arg2?: string): void {
   if (typeof arg1 === "string") {
     const { hkey, subKey } = parseRegistryPath(arg1);
-    const status = Number(driver.deleteKey(hkey, subKey));
-    if (status !== 0) {
-      throw new RegistryError(
-        `Failed to delete registry key "${arg1}" with error code ${status}`,
-      );
-    }
+    // false only for ERROR_FILE_NOT_FOUND; access-denied and every other
+    // failure throw with an aligned VAEL_WIN32_* code (never swallowed).
+    deleteStatusToBoolean("RegDeleteKeyW", drv().deleteKey(hkey, subKey));
     return;
   }
 
   const parent = arg1;
   const path = arg2 as string;
-  if (!parent.deleteKey(path)) {
-    throw new RegistryError(`Failed to delete registry key "${path}"`);
-  }
+  parent.deleteKey(path);
+}
+
+/**
+ * Maps a Win32 delete status to a boolean, throwing coded errors for every
+ * status other than success and `ERROR_FILE_NOT_FOUND`.
+ *
+ * @internal
+ */
+function deleteStatusToBoolean(operation: string, status: number): boolean {
+  if (status === 0) return true;
+  if (status === ERROR_FILE_NOT_FOUND) return false;
+  throw status === ERROR_ACCESS_DENIED
+    ? new RegistryError(`${operation} failed with error code ${status}`, {
+      code: "VAEL_WIN32_ACCESS_DENIED",
+      status,
+    })
+    : RegistryError.fromStatus(operation, status);
 }
 
 type RegistryApi = {
@@ -1072,3 +1398,299 @@ export const Registry: RegistryApi = {
   createKey: createRegistryKey,
   deleteKey: deleteRegistryKey,
 } as const;
+
+/** Options accepted by the top-level `vael:win32/registry`-style helpers. */
+export interface RegistryOptions {
+  /** WOW64 registry view selector. */
+  view?: "default" | "64" | "32";
+}
+
+/** Options accepted by top-level `openKey` / `createKey`. */
+export interface OpenKeyOptions extends RegistryOptions {
+  /** Access rights preset or numeric mask. Defaults to read access. */
+  rights?: "read" | "write" | "all-access" | number;
+}
+
+function resolveRights(rights: OpenKeyOptions["rights"], view: RegistryOptions["view"]): number {
+  let mask = typeof rights === "number"
+    ? rights
+    : rights === "write"
+    ? Rights.WRITE
+    : rights === "all-access"
+    ? Rights.ALL_ACCESS
+    : Rights.READ;
+  if (view === "64") mask |= Rights.WOW64_64KEY;
+  if (view === "32") mask |= Rights.WOW64_32KEY;
+  return mask >>> 0;
+}
+
+function rootKey(root: RootKeyName): RegistryKey {
+  return new RegistryKey(hkeyForRootName(root), root);
+}
+
+function withOpenedKey<T>(
+  root: RootKeyName,
+  subkey: string,
+  access: number,
+  fn: (key: RegistryKey) => T,
+): T {
+  assertRegistryName("subkey", subkey);
+  const key = new RegistryKey(drv().openKey(hkeyForRootName(root), subkey, access), `${root}\\${subkey}`);
+  try {
+    return fn(key);
+  } finally {
+    key.close();
+  }
+}
+
+/** Synchronously reads a typed registry value, or `null` when key or value is absent. */
+export function getValueSync(
+  root: RootKeyName,
+  subkey: string,
+  name?: string | null,
+  options?: RegistryOptions,
+): RegValue | null {
+  ensureDriver();
+  const access = resolveRights(undefined, options?.view);
+  try {
+    return withOpenedKey(root, subkey, access, (key) => {
+      const result = key.getValue(name ?? "");
+      return result === null ? null : rawToRegValue(result.type, result.data);
+    });
+  } catch (error) {
+    if (error instanceof RegistryError && error.code === "VAEL_WIN32_NOT_FOUND") return null;
+    throw error;
+  }
+}
+
+/** Asynchronously reads a typed registry value, or `null` when absent. */
+export async function getValue(
+  root: RootKeyName,
+  subkey: string,
+  name?: string | null,
+  options?: RegistryOptions,
+): Promise<RegValue | null> {
+  await ensureDriverAsync();
+  return getValueSync(root, subkey, name, options);
+}
+
+/** Synchronously creates/opens `subkey` and writes a typed registry value. */
+export function setValueSync(
+  root: RootKeyName,
+  subkey: string,
+  name: string | null | undefined,
+  value: RegValue,
+  options?: RegistryOptions,
+): void {
+  ensureDriver();
+  assertRegistryName("subkey", subkey);
+  const { type, data } = regValueToRaw(value);
+  const result = drv().createKey(hkeyForRootName(root), subkey, resolveRights("write", options?.view));
+  const key = new RegistryKey(result.handle, `${root}\\${subkey}`, result.created);
+  try {
+    key.setValue(name ?? "", data, type);
+  } finally {
+    key.close();
+  }
+}
+
+/** Asynchronously creates/opens `subkey` and writes a typed value. */
+export async function setValue(
+  root: RootKeyName,
+  subkey: string,
+  name: string | null | undefined,
+  value: RegValue,
+  options?: RegistryOptions,
+): Promise<void> {
+  await ensureDriverAsync();
+  setValueSync(root, subkey, name, value, options);
+}
+
+/** Synchronously deletes a named value. Returns `false` only when absent. */
+export function deleteValueSync(
+  root: RootKeyName,
+  subkey: string,
+  name?: string | null,
+  options?: RegistryOptions,
+): boolean {
+  ensureDriver();
+  try {
+    return withOpenedKey(root, subkey, resolveRights("write", options?.view), (key) =>
+      key.deleteValue(name ?? ""));
+  } catch (error) {
+    if (error instanceof RegistryError && error.code === "VAEL_WIN32_NOT_FOUND") return false;
+    throw error;
+  }
+}
+
+/** Asynchronously deletes a named value. */
+export async function deleteValue(
+  root: RootKeyName,
+  subkey: string,
+  name?: string | null,
+  options?: RegistryOptions,
+): Promise<boolean> {
+  await ensureDriverAsync();
+  return deleteValueSync(root, subkey, name, options);
+}
+
+/** Synchronously deletes an empty registry subkey. */
+export function deleteKeySync(root: RootKeyName, subkey: string, options?: RegistryOptions): boolean {
+  ensureDriver();
+  void options;
+  assertRegistryName("subkey", subkey);
+  return deleteStatusToBoolean("RegDeleteKeyW", drv().deleteKey(hkeyForRootName(root), subkey));
+}
+
+/** Asynchronously deletes an empty registry subkey. */
+export async function deleteKey(
+  root: RootKeyName,
+  subkey: string,
+  options?: RegistryOptions,
+): Promise<boolean> {
+  await ensureDriverAsync();
+  return deleteKeySync(root, subkey, options);
+}
+
+/** Synchronously deletes a registry subkey and all descendants recursively. */
+export function deleteTreeSync(root: RootKeyName, subkey: string, options?: RegistryOptions): boolean {
+  ensureDriver();
+  void options;
+  assertRegistryName("subkey", subkey);
+  if (subkey === "") {
+    throw new RegistryError("Cannot delete a predefined registry root.", { code: "VAEL_WIN32_INVALID_ARGUMENT" });
+  }
+  return rootKey(root).deleteTree(subkey);
+}
+
+/** Asynchronously deletes a registry subkey tree recursively. */
+export async function deleteTree(
+  root: RootKeyName,
+  subkey: string,
+  options?: RegistryOptions,
+): Promise<boolean> {
+  await ensureDriverAsync();
+  return deleteTreeSync(root, subkey, options);
+}
+
+/** Synchronously lists immediate subkey names under `subkey`. */
+export function listKeysSync(root: RootKeyName, subkey: string, options?: RegistryOptions): string[] {
+  ensureDriver();
+  return withOpenedKey(root, subkey, resolveRights(undefined, options?.view), (key) => key.getSubKeyNames());
+}
+
+/** Asynchronously lists immediate subkey names. */
+export async function listKeys(
+  root: RootKeyName,
+  subkey: string,
+  options?: RegistryOptions,
+): Promise<string[]> {
+  await ensureDriverAsync();
+  return listKeysSync(root, subkey, options);
+}
+
+/** Synchronously enumerates all values attached to `subkey`. */
+export function listValuesSync(
+  root: RootKeyName,
+  subkey: string,
+  options?: RegistryOptions,
+): NamedRegValue[] {
+  ensureDriver();
+  return withOpenedKey(root, subkey, resolveRights(undefined, options?.view), (key) => {
+    const out: NamedRegValue[] = [];
+    for (const name of key.getValueNames()) {
+      const result = key.getValue(name);
+      if (result !== null) out.push({ name, data: rawToRegValue(result.type, result.data) });
+    }
+    return out;
+  });
+}
+
+/** Asynchronously enumerates all values attached to `subkey`. */
+export async function listValues(
+  root: RootKeyName,
+  subkey: string,
+  options?: RegistryOptions,
+): Promise<NamedRegValue[]> {
+  await ensureDriverAsync();
+  return listValuesSync(root, subkey, options);
+}
+
+/** Synchronously queries subkey/value counts and metadata for `subkey`. */
+export function statKeySync(
+  root: RootKeyName,
+  subkey: string,
+  options?: RegistryOptions,
+): import("./types.ts").KeyStat {
+  ensureDriver();
+  return withOpenedKey(root, subkey, resolveRights(undefined, options?.view), (key) => {
+    const info = key.stat();
+    return {
+      subkeyCount: info.subKeyCount,
+      valueCount: info.valueCount,
+      maxSubkeyLen: info.maxSubKeyLength,
+      maxValueNameLen: info.maxValueNameLength,
+      maxValueLen: info.maxValueLength,
+      lastWrittenUnixMs: info.lastWrittenUnixMs ?? null,
+    };
+  });
+}
+
+/** Asynchronously queries key statistics. */
+export async function statKey(
+  root: RootKeyName,
+  subkey: string,
+  options?: RegistryOptions,
+): Promise<import("./types.ts").KeyStat> {
+  await ensureDriverAsync();
+  return statKeySync(root, subkey, options);
+}
+
+/** Synchronously opens an existing registry key (`RegistryKey`). */
+export function openKeySync(root: RootKeyName, subkey: string, options?: OpenKeyOptions): RegistryKey {
+  ensureDriver();
+  assertRegistryName("subkey", subkey);
+  const handle = drv().openKey(hkeyForRootName(root), subkey, resolveRights(options?.rights, options?.view));
+  return new RegistryKey(handle, `${root}\\${subkey}`);
+}
+
+/** Asynchronously opens an existing registry key. */
+export async function openKey(
+  root: RootKeyName,
+  subkey: string,
+  options?: OpenKeyOptions,
+): Promise<RegistryKey> {
+  await ensureDriverAsync();
+  return openKeySync(root, subkey, options);
+}
+
+/** Result of `createKey` / `createKeySync`. */
+export interface CreateKeyResult {
+  key: RegistryKey;
+  created: boolean;
+}
+
+/** Synchronously creates or opens a registry key. */
+export function createKeySync(root: RootKeyName, subkey: string, options?: OpenKeyOptions): CreateKeyResult {
+  ensureDriver();
+  assertRegistryName("subkey", subkey);
+  const result = drv().createKey(
+    hkeyForRootName(root),
+    subkey,
+    resolveRights(options?.rights ?? "all-access", options?.view),
+  );
+  return {
+    key: new RegistryKey(result.handle, `${root}\\${subkey}`, result.created),
+    created: result.created,
+  };
+}
+
+/** Asynchronously creates or opens a registry key. */
+export async function createKey(
+  root: RootKeyName,
+  subkey: string,
+  options?: OpenKeyOptions,
+): Promise<CreateKeyResult> {
+  await ensureDriverAsync();
+  return createKeySync(root, subkey, options);
+}

@@ -14,6 +14,18 @@
 import type { DarwinKeychainBackend, SecretRecord } from "./types.ts";
 import { retaining } from "./retain.ts";
 
+let retainSink: readonly unknown[] = [];
+function retainAlive(owners: readonly unknown[]): void {
+  retainSink = owners;
+  let total = 0;
+  for (const owner of retainSink) {
+    if (owner instanceof Uint8Array) total += owner.byteLength;
+    else if (Array.isArray(owner)) total += owner.length;
+  }
+  if (total < 0) throw new Error("unreachable");
+}
+
+
 /** An opened `tjs:ffi` library. */
 export interface TxikiLibrary {
   /** The resolved FFI entry points, keyed by symbol name. */
@@ -337,7 +349,7 @@ export function createTxikiKeychainBackend(ffi: TxikiFfiModule): {
         owners.list,
         search,
       ) as number;
-      void owners;
+      retainAlive([owners.serviceBytes, owners.attribute, owners.list]);
       if (status === ERR_ITEM_NOT_FOUND) return [];
       check(status, "SecKeychainSearchCreateFromAttributes");
       const searchPointer = pointerFromBuffer(ffi, search);

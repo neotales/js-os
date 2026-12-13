@@ -54,24 +54,25 @@ test("Vael node:process wins over the global process accessor", () => {
   equal(requested.join(","), "vael:os/user,vael:os,node:process");
 });
 
-test("missing Vael node:process falls back through the global process receiver", () => {
+test("Vael capability denial never falls back to the global process host", () => {
   const requested: string[] = [];
+  let processCalls = 0;
   const proc = {
-    called: "",
-    uid: 0,
     getBuiltinModule(specifier: string) {
-      this.called = specifier;
-      return { uid: this.uid, geteuid() { return this.uid; } };
+      processCalls++;
+      void specifier;
+      return { geteuid: () => 0 };
     },
   };
+  // Vael explicitly denies node:process (undefined): the sandbox boundary
+  // must hold even though the global process host could provide it.
   const method = vaelElevationMethod(lookup({
     "vael:os/user": undefined,
     "vael:os": { platform: "linux" },
     "node:process": undefined,
   }, requested), proc);
-  equal(method?.(), true);
-  equal(proc.called, "node:process");
-  equal(requested.includes("node:process"), true);
+  equal(method, undefined);
+  equal(processCalls, 0);
 });
 
 test("throwing Vael node lookup does not fall back to process", () => {

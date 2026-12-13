@@ -13,7 +13,6 @@
  * @module
  * @internal
  */
-import "./_dnt.polyfills.js";
 import type { RegistryBackend } from "./types.js";
 /**
  * Eagerly loads `node:ffi` and opens `advapi32.dll`.

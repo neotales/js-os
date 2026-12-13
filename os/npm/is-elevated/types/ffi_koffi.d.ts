@@ -1,6 +1,10 @@
 /**
  * Windows elevation through koffi, used when node:ffi is not available.
  *
+ * koffi is loaded lazily on first use through
+ * `process.getBuiltinModule("node:module")` (no static `node:*` import, so
+ * importing this module in a browser or bundler never fails).
+ *
  * @module @neotales/is-elevated/ffi_koffi
  * @internal
  */

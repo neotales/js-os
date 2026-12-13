@@ -1,12 +1,13 @@
 import { deepStrictEqual as equal, ok } from "@neotales/assert";
 import { test } from "@neotales/test";
 import {
-  getSecret,
-  getSecretString,
+  getSecretStringSync,
+  getSecretSync,
   isAvailable,
-  listSecrets,
-  removeSecret,
-  saveSecret,
+  listSecretsSync,
+  removeSecretSync,
+  saveSecretSync,
+  WinCredError,
 } from "./mod.ts";
 import { isWinCredAvailable, WinCred } from "./ffi.ts";
 import { CredEnumerateFlags, CredType } from "./types.ts";
@@ -71,19 +72,19 @@ test("win-cred::native backend reads a missing target without touching a secret"
 test("win-cred::unavailable root API throws on every platform", (t) => {
   if (isAvailable()) t.skip("the native Credential Manager backend is available");
   equal(isAvailable(), false);
-  expectError(() => getSecret("service", "account"), /Windows Credential/);
-  expectError(() => getSecretString("service", "account"), /Windows Credential/);
-  expectError(() => removeSecret("service", "account"), /Windows Credential/);
-  expectError(() => listSecrets("service"), /Windows Credential/);
-  expectError(() => saveSecret("service", "account", "secret"), /Windows Credential/);
+  expectError(() => getSecretSync("service", "account"), /Windows Credential/);
+  expectError(() => getSecretStringSync("service", "account"), /Windows Credential/);
+  expectError(() => removeSecretSync("service", "account"), /Windows Credential/);
+  expectError(() => listSecretsSync("service"), /Windows Credential/);
+  expectError(() => saveSecretSync("service", "account", "secret"), /Windows Credential/);
 });
 
 test("win-cred::empty service and account are rejected on every platform", () => {
-  expectError(() => getSecret("", "account"), /service must not be empty/);
-  expectError(() => getSecret("service", ""), /account must not be empty/);
-  expectError(() => saveSecret("", "account", "secret"), /service must not be empty/);
-  expectError(() => removeSecret("service", ""), /account must not be empty/);
-  expectError(() => listSecrets(""), /service must not be empty/);
+  expectError(() => getSecretSync("", "account"), /service must not be empty/);
+  expectError(() => getSecretSync("service", ""), /account must not be empty/);
+  expectError(() => saveSecretSync("", "account", "secret"), /service must not be empty/);
+  expectError(() => removeSecretSync("service", ""), /account must not be empty/);
+  expectError(() => listSecretsSync(""), /service must not be empty/);
 });
 
 test("win-cred::Deno without --allow-ffi reports Credential Manager as unavailable", (t) => {

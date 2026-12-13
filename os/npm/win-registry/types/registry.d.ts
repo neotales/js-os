@@ -4,7 +4,7 @@
  * @module
  */
 import "./_dnt.polyfills.js";
-import type { Key, KeyInfo } from "./types.js";
+import type { Key, KeyInfo, NamedRegValue, RegValue, RootKeyName } from "./types.js";
 export { RegistryError } from "./registry_error.js";
 /**
  * Returns whether a Windows Registry backend is available in the current
@@ -22,6 +22,8 @@ export { RegistryError } from "./registry_error.js";
  * ```
  */
 export declare function isRegistryAvailable(): boolean;
+/** Alias of {@linkcode isRegistryAvailable} matching `vael:win32/registry`. */
+export declare function isAvailable(): boolean;
 /**
  * A handle to an opened or created Windows Registry key with convenience
  * helpers for reading and writing values.
@@ -76,6 +78,13 @@ export declare class RegistryKey implements Key {
      * @returns `true` when the key was created by {@linkcode RegistryKey.createKey}.
      */
     get created(): boolean;
+    /**
+     * Whether this key has been closed.
+     *
+     * @returns `true` after {@linkcode close} on an owned key. Predefined root
+     * keys are never closed because closing them is a no-op.
+     */
+    get closed(): boolean;
     /**
      * Checks whether the underlying native handle is null.
      *
@@ -181,6 +190,15 @@ export declare class RegistryKey implements Key {
      */
     deleteValue(name: string): boolean;
     /**
+     * Deletes a child key and all of its descendants recursively.
+     *
+     * @param name The name of the child key to delete.
+     * @returns `true` when a key tree was deleted, `false` when absent.
+     * @throws {RegistryError} With `.code` `"VAEL_WIN32_ACCESS_DENIED"` /
+     *   `"VAEL_WIN32_SYSTEM"` on any non-not-found failure (never swallowed).
+     */
+    deleteTree(name: string): boolean;
+    /**
      * Returns summary information about this key, such as subkey and value
      * counts and the last write time.
      *
@@ -247,7 +265,7 @@ export declare class RegistryKey implements Key {
     getValue(name: string, buffer?: Uint8Array): {
         data: Uint8Array;
         type: number;
-    };
+    } | null;
     /**
      * Reads a `REG_SZ` or `REG_EXPAND_SZ` value as a string.
      *
@@ -299,6 +317,8 @@ export declare class RegistryKey implements Key {
      * ```
      */
     getInt32(name: string): number;
+    /** Unsigned alias of {@linkcode getInt32} (`REG_DWORD` is unsigned). */
+    getUint32(name: string): number;
     /**
      * Reads a `REG_QWORD` (64-bit) value as a bigint.
      *
@@ -319,6 +339,8 @@ export declare class RegistryKey implements Key {
      * ```
      */
     getInt64(name: string): bigint;
+    /** Unsigned alias of {@linkcode getInt64} (`REG_QWORD` is unsigned). */
+    getUint64(name: string): bigint;
     /**
      * Reads a `REG_BINARY` value as a byte array.
      *
@@ -433,6 +455,8 @@ export declare class RegistryKey implements Key {
      * ```
      */
     setInt32(name: string, value: number): void;
+    /** Unsigned alias of {@linkcode setInt32}. */
+    setUint32(name: string, value: number): void;
     /**
      * Writes a 64-bit integer as a `REG_QWORD` value.
      *
@@ -452,6 +476,8 @@ export declare class RegistryKey implements Key {
      * ```
      */
     setInt64(name: string, value: bigint): void;
+    /** Unsigned alias of {@linkcode setInt64}. */
+    setUint64(name: string, value: bigint): void;
 }
 /**
  * Opens an existing registry key.
@@ -575,3 +601,58 @@ type RegistryApi = {
  * ```
  */
 export declare const Registry: RegistryApi;
+/** Options accepted by the top-level `vael:win32/registry`-style helpers. */
+export interface RegistryOptions {
+    /** WOW64 registry view selector. */
+    view?: "default" | "64" | "32";
+}
+/** Options accepted by top-level `openKey` / `createKey`. */
+export interface OpenKeyOptions extends RegistryOptions {
+    /** Access rights preset or numeric mask. Defaults to read access. */
+    rights?: "read" | "write" | "all-access" | number;
+}
+/** Synchronously reads a typed registry value, or `null` when key or value is absent. */
+export declare function getValueSync(root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions): RegValue | null;
+/** Asynchronously reads a typed registry value, or `null` when absent. */
+export declare function getValue(root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions): Promise<RegValue | null>;
+/** Synchronously creates/opens `subkey` and writes a typed registry value. */
+export declare function setValueSync(root: RootKeyName, subkey: string, name: string | null | undefined, value: RegValue, options?: RegistryOptions): void;
+/** Asynchronously creates/opens `subkey` and writes a typed value. */
+export declare function setValue(root: RootKeyName, subkey: string, name: string | null | undefined, value: RegValue, options?: RegistryOptions): Promise<void>;
+/** Synchronously deletes a named value. Returns `false` only when absent. */
+export declare function deleteValueSync(root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions): boolean;
+/** Asynchronously deletes a named value. */
+export declare function deleteValue(root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions): Promise<boolean>;
+/** Synchronously deletes an empty registry subkey. */
+export declare function deleteKeySync(root: RootKeyName, subkey: string, options?: RegistryOptions): boolean;
+/** Asynchronously deletes an empty registry subkey. */
+export declare function deleteKey(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<boolean>;
+/** Synchronously deletes a registry subkey and all descendants recursively. */
+export declare function deleteTreeSync(root: RootKeyName, subkey: string, options?: RegistryOptions): boolean;
+/** Asynchronously deletes a registry subkey tree recursively. */
+export declare function deleteTree(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<boolean>;
+/** Synchronously lists immediate subkey names under `subkey`. */
+export declare function listKeysSync(root: RootKeyName, subkey: string, options?: RegistryOptions): string[];
+/** Asynchronously lists immediate subkey names. */
+export declare function listKeys(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<string[]>;
+/** Synchronously enumerates all values attached to `subkey`. */
+export declare function listValuesSync(root: RootKeyName, subkey: string, options?: RegistryOptions): NamedRegValue[];
+/** Asynchronously enumerates all values attached to `subkey`. */
+export declare function listValues(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<NamedRegValue[]>;
+/** Synchronously queries subkey/value counts and metadata for `subkey`. */
+export declare function statKeySync(root: RootKeyName, subkey: string, options?: RegistryOptions): import("./types.js").KeyStat;
+/** Asynchronously queries key statistics. */
+export declare function statKey(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<import("./types.js").KeyStat>;
+/** Synchronously opens an existing registry key (`RegistryKey`). */
+export declare function openKeySync(root: RootKeyName, subkey: string, options?: OpenKeyOptions): RegistryKey;
+/** Asynchronously opens an existing registry key. */
+export declare function openKey(root: RootKeyName, subkey: string, options?: OpenKeyOptions): Promise<RegistryKey>;
+/** Result of `createKey` / `createKeySync`. */
+export interface CreateKeyResult {
+    key: RegistryKey;
+    created: boolean;
+}
+/** Synchronously creates or opens a registry key. */
+export declare function createKeySync(root: RootKeyName, subkey: string, options?: OpenKeyOptions): CreateKeyResult;
+/** Asynchronously creates or opens a registry key. */
+export declare function createKey(root: RootKeyName, subkey: string, options?: OpenKeyOptions): Promise<CreateKeyResult>;
