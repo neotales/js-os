@@ -1,0 +1,86 @@
+{
+  "name": "@neotales/js-os",
+  "tasks": {
+    "sync:ende": {
+      "command": "vjs eng/scripts/sync-ende.vts",
+      "description": "Sync deno.json manifests to ende.json"
+    },
+    "check:ende": {
+      "command": "SYNC_ENDE_MODE=check vjs eng/scripts/sync-ende.vts --check",
+      "description": "Verify ende.json files match deno.json"
+    },
+    "sync:packages": {
+      "command": "OS_PACKAGES_MODE=sync vjs eng/scripts/check-packages.vts --sync",
+      "description": "Repair OS package identity metadata"
+    },
+    "check:packages": {
+      "command": "OS_PACKAGES_MODE=check vjs eng/scripts/check-packages.vts --check",
+      "description": "Verify OS JSR/npm package names, versions, and repo metadata"
+    },
+    "check:pins": {
+      "command": "vjs eng/scripts/check-action-pins.vts",
+      "description": "Verify GitHub Action commit SHA pins"
+    },
+    "check:libsecret-abi": {
+      "command": "vjs test eng/scripts/libsecret-abi-gate.test.vts",
+      "description": "Verify libsecret backends gate the process ABI before native loading"
+    },
+    "check:readmes": {
+      "command": "vjs test eng/scripts/readme-runtime-tables.test.vts",
+      "description": "Verify publishable READMEs use vertical runtime tables"
+    },
+    "transpile": {
+      "command": "deno run -A --no-lock --node-modules-dir=auto eng/scripts/transpile.ts",
+      "description": "Regenerate os/npm twins from os/jsr sources"
+    },
+    "test:types": {
+      "command": "deno check --no-lock os/jsr/test/typecheck.ts",
+      "description": "Typecheck JSR source graph"
+    },
+    "test:bun": {
+      "command": "bun eng/scripts/test-lane.ts bun",
+      "description": "Run os test suites on Bun"
+    },
+    "test:node": {
+      "command": "bun eng/scripts/test-lane.ts node",
+      "description": "Run os test suites on Node"
+    },
+    "test:deno": {
+      "command": "bun eng/scripts/test-lane.ts deno",
+      "description": "Run os test suites on Deno"
+    },
+    "test:vaeljs": {
+      "command": "bun eng/scripts/test-lane.ts vaeljs",
+      "description": "Run os test suites on VaelJS compatibility profile"
+    },
+    "test:vaeljs-native": {
+      "command": "bun eng/scripts/test-lane.ts vaeljs-native",
+      "description": "Run os test suites on VaelJS native profile"
+    },
+    "test:vaeljs-lite": {
+      "command": "bun eng/scripts/test-lane.ts vaeljs-lite",
+      "description": "Run os test suites on VaelJS Lite compatibility profile"
+    },
+    "test:vaeljs-lite-native": {
+      "command": "bun eng/scripts/test-lane.ts vaeljs-lite-native",
+      "description": "Run os test suites on VaelJS Lite native profile"
+    },
+    "test:matrix": {
+      "command": "vjs --no-config --no-allow-remote --no-npm --node-globals eng/scripts/test-matrix.vts",
+      "description": "Run selected or full runtime matrix"
+    },
+    "release:preflight": {
+      "command": "vjs eng/release-preflight.vts --preflight --skip-registry",
+      "description": "Offline dry-run: manifest alignment, deno dry-run, and pack checks"
+    },
+    "release:notes": {
+      "command": "vjs eng/release-notes.vts --allow-missing-tag",
+      "description": "Preview release notes from git history"
+    },
+    "check": {
+      "description": "Run standard os validation and core runtime gates",
+      "dependencies": ["check:ende", "check:packages", "check:pins", "check:libsecret-abi", "check:readmes", "test:types", "test:bun", "test:node", "test:deno", "test:vaeljs", "test:vaeljs-native"],
+      "command": "echo 'js-os checks passed'"
+    }
+  }
+}

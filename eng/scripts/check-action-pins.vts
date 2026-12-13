@@ -1,0 +1,131 @@
+// Verify every third-party `uses:` in GitHub workflows is pinned to a
+// 40-char commit SHA with a `# v...` version comment. Local actions
+// (`./...`) are exempt. With no arguments, scans `.github/workflows`
+// under the cwd, falling back to the workflows at this repo's root.
+// `--latest` also checks each comment is still the newest GitHub release.
+import { isNotFoundError, readTextFileSync, readdirSync, statSync } from "vael:fs";
+import { join, resolve } from "vael:path";
+import { current } from "vael:os/proc";
+
+const USES_LINE = /^\s*-?\s*uses:\s*['"]?([^\s'"#]+)['"]?\s*(?:#\s*(.*))?$/;
+
+export function findPinViolations(text: string, label: string): string[] {
+  const violations: string[] = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const match = USES_LINE.exec(lines[i] ?? "");
+    if (!match) continue;
+    const ref = match[1] ?? "";
+    if (ref.startsWith("./") || ref.startsWith("../")) continue;
+    const comment = (match[2] ?? "").trim();
+    const at = ref.lastIndexOf("@");
+    const sha = at >= 0 ? ref.slice(at + 1) : "";
+    if (!/^[0-9a-fA-F]{40}$/.test(sha)) {
+      violations.push(
+        `${label}:${i + 1}: uses '${ref}' is not pinned to a 40-character commit SHA`,
+      );
+      continue;
+    }
+    if (!/^v\S+/.test(comment)) {
+      violations.push(
+        `${label}:${i + 1}: uses '${ref}' lacks a '# v...' version comment`,
+      );
+    }
+  }
+  return violations;
+}
+
+export function workflowFiles(dir: string): string[] {
+  return [...readdirSync(dir)]
+    .filter((entry) => entry.isFile && /\.ya?ml$/.test(entry.name))
+    .map((entry) => join(dir, entry.name))
+    .sort();
+}
+
+export function checkWorkflowFiles(files: string[]): string[] {
+  const violations: string[] = [];
+  for (const file of files) {
+    violations.push(...findPinViolations(readTextFileSync(file), file));
+  }
+  return violations;
+}
+
+async function findLatestViolations(files: string[]): Promise<string[]> {
+  const violations: string[] = [];
+  for (const file of files) {
+    const lines = readTextFileSync(file).split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const match = USES_LINE.exec(lines[i] ?? "");
+      if (!match) continue;
+      const ref = match[1] ?? "";
+      if (ref.startsWith("./") || ref.startsWith("../")) continue;
+      const comment = (match[2] ?? "").trim();
+      const at = ref.lastIndexOf("@");
+      const repo = at >= 0 ? ref.slice(0, at) : ref;
+      if (!/^v\S+/.test(comment)) continue;
+      const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+        headers: { accept: "application/vnd.github+json", "user-agent": "js-os-pin-check" },
+      });
+      if (!response.ok) {
+        violations.push(`${file}:${i + 1}: ${repo} latest release returned ${response.status}`);
+        continue;
+      }
+      const body = await response.json() as { tag_name?: string };
+      if (body.tag_name !== comment) {
+        violations.push(`${file}:${i + 1}: ${repo} comment ${comment} is not latest ${body.tag_name}`);
+      }
+    }
+  }
+  return violations;
+}
+
+function exists(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    if (isNotFoundError(error)) return false;
+    throw error;
+  }
+}
+
+function cliArgs(): string[] {
+  const argv = (globalThis as { process?: { argv?: string[] } }).process?.argv;
+  if (Array.isArray(argv) && argv.length > 2) {
+    return argv.slice(2).filter((arg) => arg !== "--");
+  }
+  try {
+    return current().cmdline.slice(2).filter((arg) => arg !== "--" && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(arg));
+  } catch {
+    return [];
+  }
+}
+
+if ((import.meta as { main?: boolean }).main) {
+  const args = cliArgs();
+  const latest = args.includes("--latest");
+  const inputs = args.filter((arg) => arg !== "--latest");
+  const repoRoot = resolve(join(import.meta.dirname, "../.."));
+  let files: string[];
+  if (inputs.length === 0) {
+    const cwdDir = resolve(".github/workflows");
+    const dir = exists(cwdDir) ? cwdDir : join(repoRoot, ".github/workflows");
+    files = workflowFiles(dir);
+  } else {
+    files = [];
+    for (const input of inputs) {
+      const path = resolve(input);
+      if (exists(path) && statSync(path).isDirectory) files.push(...workflowFiles(path));
+      else files.push(path);
+    }
+    files.sort();
+  }
+  if (!files.length) throw new Error("no workflow files found");
+  const violations = checkWorkflowFiles(files);
+  if (latest) violations.push(...await findLatestViolations(files));
+  if (violations.length) {
+    for (const violation of violations) console.error(`ERROR: ${violation}`);
+    throw new Error(`Action pin check failed (${violations.length} violation(s)).`);
+  }
+  console.log(`action pins OK (${files.length} workflow file(s))`);
+}

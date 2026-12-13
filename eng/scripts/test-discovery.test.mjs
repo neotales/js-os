@@ -8,7 +8,7 @@ import test from "node:test";
 const root = new URL("../../", import.meta.url).pathname;
 const bun = "bun";
 const launcher = join(root, "eng/scripts/test-lane.ts");
-const generated = join(root, ".build/bun/test/os/chars/main.ts");
+const generated = join(root, ".build/bun/test/os/is-elevated/main.ts");
 
 function run(...args) {
   return spawnSync(bun, [launcher, ...args], { cwd: root, encoding: "utf8" });
@@ -73,14 +73,14 @@ function createRequireFixture() {
 }
 
 test("discovery generates deterministic isolated module entrypoints", () => {
-  const first = run("bun", "os/chars");
+  const first = run("bun", "os/is-elevated");
   assert.equal(first.status, 0, first.stderr);
   const source = readFileSync(generated, "utf8");
   const imports = source.split("\n").filter((line) => line.startsWith("import "));
   assert.deepEqual(imports, [...imports].sort((a, b) => a.localeCompare(b, "en")));
   assert.ok(source.includes('from "@neotales/test"'));
   assert.ok(imports.length > 1);
-  const second = run("bun", "os/chars");
+  const second = run("bun", "os/is-elevated");
   assert.equal(second.status, 0, second.stderr);
   assert.equal(readFileSync(generated, "utf8"), source);
 });

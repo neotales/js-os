@@ -2,7 +2,7 @@
 // does not leak into Ende. A lane that does not run throws.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import {
   collectLocalGraph,
   importSpecifiers,
@@ -504,7 +504,7 @@ document.getElementById("out").textContent = lines.join("\\n");
       const url = new URL(request.url);
       const path = url.pathname === "/" ? "/index.html" : url.pathname;
       const target = join(dir, path);
-      if (!target.startsWith(dir) || !existsSync(target)) return new Response("missing", { status: 404 });
+      if (!target.startsWith(dir + sep) || !existsSync(target)) return new Response("missing", { status: 404 });
       return new Response(Bun.file(target));
     },
   });

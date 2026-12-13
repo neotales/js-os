@@ -133,15 +133,6 @@ function workspaceDependencies(
 }
 
 function runtimeKeywords(name: string): string[] | undefined {
-  const portable = ["deno", "node", "bun", "ende", "quickjs-ng", "workerd", "txiki", "clearscript", "browsers"];
-  if (name === "chars") return ["chars", ...portable, "jerryscript"];
-  if (name === "slices") return ["slices", ...portable, "jerryscript"];
-  if (name === "strings") return ["strings", ...portable, "jerryscript"];
-  if (name === "args") return ["args", ...portable, "jerryscript"];
-  if (name === "env") return ["env", "environment", ...portable, "jerryscript"];
-  if (name === "dotenv") return ["dotenv", "env-file", ...portable, "jerryscript"];
-  if (name === "path") return ["path", "filesystem", ...portable, "jerryscript"];
-  if (name === "process") return ["process", "runtime", ...portable, "jerryscript"];
   if (name === "is-elevated") return ["is-elevated", "deno", "node", "bun", "ende", "workerd", "txiki"];
   if (name === "win-registry") return ["win-registry", "windows", "deno", "node", "bun", "txiki", "ffi"];
   if (name === "win-cred") return ["win-cred", "windows", "credentials", "deno", "node", "bun", "txiki", "ffi"];
@@ -152,30 +143,25 @@ function runtimeKeywords(name: string): string[] | undefined {
 
 async function exportExists(packageName: string, subPath: string): Promise<boolean> {
   const module = packageName.slice("@neotales/".length);
-  for (const area of ["std", "os"]) {
-    try {
-      const json = JSON.parse(await Deno.readTextFile(join(root, area, "jsr", module, "deno.json"))) as {
-        exports?: Record<string, string>;
-      };
-      const key = subPath ? `./${subPath}` : ".";
-      return Boolean(json.exports?.[key]);
-    } catch {
-      // The other area may own it.
-    }
+  try {
+    const json = JSON.parse(await Deno.readTextFile(join(root, "os", "jsr", module, "deno.json"))) as {
+      exports?: Record<string, string>;
+    };
+    const key = subPath ? `./${subPath}` : ".";
+    return Boolean(json.exports?.[key]);
+  } catch {
+    return false;
   }
-  return false;
 }
 
 async function packageVersion(packageName: string): Promise<string> {
   const module = packageName.slice("@neotales/".length);
-  for (const area of ["std", "os"]) {
-    const manifest = join(root, area, "jsr", module, "deno.json");
-    try {
-      const json = JSON.parse(await Deno.readTextFile(manifest)) as { version?: string };
-      if (json.version) return json.version;
-    } catch {
-      // The other area may own it.
-    }
+  const manifest = join(root, "os", "jsr", module, "deno.json");
+  try {
+    const json = JSON.parse(await Deno.readTextFile(manifest)) as { version?: string };
+    if (json.version) return json.version;
+  } catch {
+    // Fall through to the error below.
   }
   throw new Error(`no version for ${packageName}`);
 }

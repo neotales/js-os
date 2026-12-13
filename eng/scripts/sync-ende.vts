@@ -1,4 +1,6 @@
-// Copy Deno manifests to Ende manifests. Set SYNC_ENDE_MODE=check to verify only.
+// Copy Deno manifests to Ende manifests. Verify only with --check,
+// SYNC_ENDE_MODE=check, or SYNC_ENDE_CHECK=1 (CLI args are not reliably
+// forwarded by vjs, so the env vars remain the fallback; see issue 0001).
 import {
   isNotFoundError,
   lstatSync,
@@ -9,9 +11,24 @@ import {
 } from "vael:fs";
 import { join, relative } from "vael:path";
 import { get } from "vael:env";
+import { current } from "vael:os/proc";
 
 const root = join(import.meta.dirname, "../..");
-const check = (get("SYNC_ENDE_MODE") ?? "sync") === "check";
+const check = cliArgs().includes("--check")
+  || get("SYNC_ENDE_CHECK") === "1"
+  || (get("SYNC_ENDE_MODE") ?? "sync") === "check";
+
+function cliArgs(): string[] {
+  const argv = (globalThis as { process?: { argv?: string[] } }).process?.argv;
+  if (Array.isArray(argv) && argv.length > 2) {
+    return argv.slice(2).filter((arg) => arg !== "--");
+  }
+  try {
+    return current().cmdline.slice(2).filter((arg) => arg !== "--" && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(arg));
+  } catch {
+    return [];
+  }
+}
 const skip = new Set([".git", ".build", "node_modules", "dist"]);
 const failures: string[] = [];
 let wrote = 0;

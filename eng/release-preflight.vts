@@ -1,0 +1,639 @@
+// Release preflight and publishing for neotales/js-os (spec §3.2).
+// Modes: --check-ref (tag/ref validation only), --preflight (manifest
+// alignment, deno dry-run, pnpm pack, registry classification, plan out),
+// --publish (topo-ordered JSR + npm publishing, tag-gated, OIDC only).
+// `--skip-registry` makes --preflight fully offline for local dry runs.
+// Env fallbacks: RELEASE_TAG/GITHUB_REF_NAME (tag), GITHUB_SHA,
+// RELEASE_PREFLIGHT_MODE (check-ref|preflight|publish) when CLI args are
+// not forwarded by the runtime profile in use.
+import { hashAsync } from "vael:crypto";
+import { get } from "vael:env";
+import { cmd } from "vael:exec";
+import {
+  ensureDirSync,
+  isNotFoundError,
+  mkdirSync,
+  readFileSync,
+  readTextFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeTextFileSync,
+} from "vael:fs";
+import { current } from "vael:os/proc";
+import { join, posix, resolve } from "vael:path";
+
+export const BARE_SEMVER_TAG_RE =
+  /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
+export const REPOSITORY_URL = "git+https://github.com/neotales/js-os.git";
+
+export interface ParsedTag { tag: string; version: string; distTag: string }
+export interface PackageRecord {
+  short: string;
+  name: string;
+  version: string;
+  jsrDir: string; // repo-relative posix path
+  npmDir: string;
+  jsrManifest: Record<string, unknown>;
+  npmManifest: Record<string, unknown>;
+  internalDeps: string[];
+}
+export interface PlanPackage {
+  name: string;
+  short: string;
+  version: string;
+  jsrDir: string;
+  npmDir: string;
+  jsrAction: string;
+  npmAction: string;
+  action: string;
+  integrity?: string;
+}
+export interface ReleasePlan {
+  tag: string;
+  version: string;
+  distTag: string;
+  packages: PlanPackage[];
+  order: string[];
+}
+export interface PreflightOptions {
+  mode: "none" | "check-ref" | "preflight" | "publish";
+  tag?: string;
+  skipRegistry: boolean;
+  skipPack: boolean;
+  planOut: string;
+  expectPlan?: string;
+}
+
+export function parseBareSemverTag(tag: string): ParsedTag | null {
+  const match = BARE_SEMVER_TAG_RE.exec(tag);
+  if (!match) return null;
+  const version = tag.slice(1);
+  return { tag, version, distTag: match[4] ?? "latest" };
+}
+
+export function distTagFor(version: string): string {
+  const match = /-(alpha|beta|rc)\./.exec(version);
+  return match?.[1] ?? "latest";
+}
+
+export function isTestFilePath(path: string): boolean {
+  const p = path.replaceAll("\\", "/");
+  return /\.test\.[^/]+$/.test(p)
+    || /_test\.[^/]+$/.test(p)
+    || /\.spec\.[^/]+$/.test(p)
+    || /_spec\.[^/]+$/.test(p)
+    || /(^|\/)test\/(run|assert|main)\.ts$/.test(p);
+}
+
+export function topoOrder(packages: { short: string; internalDeps: string[] }[]): string[] {
+  const byShort = new Map(packages.map((p) => [p.short, p]));
+  const done = new Set<string>();
+  const order: string[] = [];
+  const visiting = new Set<string>();
+  const visit = (short: string, trail: string[]): void => {
+    if (done.has(short)) return;
+    if (visiting.has(short)) throw new Error(`dependency cycle: ${[...trail, short].join(" -> ")}`);
+    const pkg = byShort.get(short);
+    if (!pkg) throw new Error(`unknown internal dependency: ${short}`);
+    visiting.add(short);
+    for (const dep of [...pkg.internalDeps].sort()) visit(dep, [...trail, short]);
+    visiting.delete(short);
+    done.add(short);
+    order.push(short);
+  };
+  for (const short of packages.map((p) => p.short).sort()) visit(short, []);
+  return order;
+}
+
+export function missingExcludes(exclude: string[], hasDenoLock: boolean): string[] {
+  const missing: string[] = [];
+  const has = (prefix: string) => exclude.some((entry) => entry.startsWith(prefix));
+  if (!has("**/*.test.")) missing.push("**/*.test.*");
+  if (!has("**/*_test.")) missing.push("**/*_test.*");
+  if (!has("**/*.spec.")) missing.push("**/*.spec.*");
+  if (!exclude.includes("**/test/run.ts")) missing.push("**/test/run.ts");
+  if (!exclude.includes("ende.json")) missing.push("ende.json");
+  if (!exclude.includes("ende.jsonc")) missing.push("ende.jsonc");
+  if (hasDenoLock && !exclude.includes("deno.lock")) missing.push("deno.lock");
+  return missing;
+}
+
+export function parseDryRunFiles(output: string): string[] {
+  const files = new Set<string>();
+  for (const match of output.matchAll(/file:\/\/[^\s'"\]]+/g)) {
+    let p = match[0];
+    try { p = decodeURIComponent(p); } catch { /* keep raw */ }
+    files.add(p.replace(/^file:\/\//, ""));
+  }
+  return [...files].sort();
+}
+
+export function findPackedViolations(entries: string[], packedManifest: string): string[] {
+  const violations: string[] = [];
+  if (packedManifest.includes("workspace:")) {
+    violations.push("packed package.json still contains a 'workspace:' dependency");
+  }
+  for (const raw of entries) {
+    const entry = raw.replace(/^\.\//, "");
+    const base = entry.replace(/^package\//, "");
+    if (isTestFilePath(base)) violations.push(`packed test file: ${entry}`);
+    else if (base === "ende.json" || base === "ende.jsonc") violations.push(`packed Ende manifest: ${entry}`);
+    else if (base === "deno.lock") violations.push(`packed lockfile: ${entry}`);
+    else if (base.endsWith(".ts") && !base.endsWith(".d.ts")) violations.push(`packed TypeScript source: ${entry}`);
+  }
+  return violations;
+}
+
+export function classifyJsrMeta(status: number, bodyText: string, version: string): string {
+  if (status === 404) return "publish";
+  if (status !== 200) throw new Error(`JSR meta query failed closed (HTTP ${status})`);
+  let body: { scope?: string; name?: string; versions?: unknown };
+  try { body = JSON.parse(bodyText) as typeof body; } catch {
+    throw new Error("JSR meta query failed closed (malformed 200 body)");
+  }
+  if (body.scope !== "@neotales" || typeof body.name !== "string" || body.versions === undefined) {
+    throw new Error("JSR meta query failed closed (unexpected 200 body shape)");
+  }
+  const versions = Array.isArray(body.versions)
+    ? body.versions.map(String)
+    : typeof body.versions === "object" && body.versions !== null
+      ? Object.keys(body.versions)
+      : null;
+  if (!versions) throw new Error("JSR meta query failed closed (unexpected versions shape)");
+  return versions.includes(version) ? "skip-existing" : "publish";
+}
+
+export function classifyNpmMeta(
+  status: number,
+  bodyText: string,
+  expectedName: string,
+  version: string,
+  localIntegrity: string,
+): string {
+  if (status === 404) return "publish";
+  if (status !== 200) throw new Error(`npm registry query failed closed (HTTP ${status})`);
+  let body: { name?: string; version?: string; dist?: { integrity?: string; tarball?: string } };
+  try { body = JSON.parse(bodyText) as typeof body; } catch {
+    throw new Error("npm registry query failed closed (malformed 200 body)");
+  }
+  if (body.name !== expectedName || body.version !== version || !body.dist?.integrity || !body.dist?.tarball) {
+    throw new Error("npm registry query failed closed (unexpected 200 body shape)");
+  }
+  if (body.dist.integrity !== localIntegrity) {
+    throw new Error(
+      `${expectedName}@${version} already exists on npm with different content; bump version`,
+    );
+  }
+  return "verified-skip";
+}
+
+export function buildPlan(
+  tag: string,
+  packages: { short: string; name: string; version: string; jsrDir: string; npmDir: string; internalDeps: string[] }[],
+  decisions: Map<string, { jsrAction: string; npmAction: string; integrity?: string }>,
+): ReleasePlan {
+  const parsed = parseBareSemverTag(tag);
+  if (!parsed) throw new Error(`not a bare SemVer tag: ${tag}`);
+  const planPackages: PlanPackage[] = packages.map((pkg) => {
+    const d = decisions.get(pkg.short) ?? { jsrAction: "publish", npmAction: "publish" };
+    return {
+      name: pkg.name,
+      short: pkg.short,
+      version: pkg.version,
+      jsrDir: pkg.jsrDir,
+      npmDir: pkg.npmDir,
+      jsrAction: d.jsrAction,
+      npmAction: d.npmAction,
+      action: d.jsrAction === "publish" || d.npmAction === "publish" ? "publish" : "skip",
+      ...(d.integrity ? { integrity: d.integrity } : {}),
+    };
+  }).sort((a, b) => a.short.localeCompare(b.short));
+  return {
+    tag,
+    version: parsed.version,
+    distTag: parsed.distTag,
+    packages: planPackages,
+    order: topoOrder(packages),
+  };
+}
+
+export function verifyPlanMatches(plan: ReleasePlan, expected: ReleasePlan): string[] {
+  const problems: string[] = [];
+  if (plan.tag !== expected.tag || plan.version !== expected.version) {
+    problems.push(`plan tag/version ${expected.tag}/${expected.version} != fresh ${plan.tag}/${plan.version}`);
+  }
+  const fresh = new Map(plan.packages.map((p) => [p.short, p]));
+  const planned = new Map(expected.packages.map((p) => [p.short, p]));
+  for (const short of new Set([...fresh.keys(), ...planned.keys()])) {
+    const a = fresh.get(short);
+    const b = planned.get(short);
+    if (!a || !b) { problems.push(`${short}: package set mismatch`); continue; }
+    if (a.version !== b.version || a.jsrDir !== b.jsrDir || a.npmDir !== b.npmDir) {
+      problems.push(`${short}: plan does not match fresh checkout (version/dirs)`);
+    }
+  }
+  return problems;
+}
+
+export function findExportViolations(
+  pkgRelDir: string,
+  entries: string[],
+  files: Map<string, string>,
+): string[] {
+  const violations: string[] = [];
+  const queue = entries.map((e) => posix.normalize(posix.join(pkgRelDir, e)));
+  const seen = new Set<string>();
+  while (queue.length) {
+    const file = queue.shift() as string;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const text = files.get(file);
+    if (text === undefined) continue;
+    if (isTestFilePath(file)) violations.push(`${file}: export graph reaches a test file`);
+    const specRe = /(?:from|import|export)\s*\(?\s*["']([^"']+)["']/g;
+    for (const match of text.matchAll(specRe)) {
+      const spec = match[1] as string;
+      if (spec.startsWith("@neotales/test") || spec.startsWith("@neotales/assert")) {
+        violations.push(`${file}: export graph imports ${spec}`);
+        continue;
+      }
+      if (!spec.startsWith("./") && !spec.startsWith("../")) continue;
+      const resolved = posix.normalize(posix.join(posix.dirname(file), spec));
+      if (resolved !== pkgRelDir && !resolved.startsWith(`${pkgRelDir}/`)) {
+        violations.push(`${file}: import ${spec} escapes its package directory`);
+        continue;
+      }
+      const candidates = [resolved, `${resolved}.ts`, `${resolved}.js`, `${resolved}/mod.ts`, `${resolved}/index.ts`];
+      const found = candidates.find((c) => files.has(c));
+      if (found) queue.push(found);
+    }
+  }
+  return violations;
+}
+
+export function parseArgs(argv: string[], envGet: (key: string) => string | undefined): PreflightOptions {
+  const valueOf = (flag: string): string | undefined => {
+    const i = argv.indexOf(flag);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  const envMode = envGet("RELEASE_PREFLIGHT_MODE");
+  const envTag = envGet("RELEASE_TAG") ?? envGet("GITHUB_REF_NAME");
+  const mode = argv.includes("--publish") ? "publish" as const
+    : argv.includes("--preflight") ? "preflight" as const
+    : argv.includes("--check-ref") ? "check-ref" as const
+    : envMode === "publish" || envMode === "preflight" || envMode === "check-ref" ? envMode
+    : "none" as const;
+  return {
+    mode,
+    tag: valueOf("--tag") ?? envTag,
+    skipRegistry: argv.includes("--skip-registry") || envGet("RELEASE_SKIP_REGISTRY") === "1",
+    skipPack: argv.includes("--skip-pack") || envGet("RELEASE_SKIP_PACK") === "1",
+    planOut: valueOf("--plan-out") ?? ".build/release-plan.json",
+    expectPlan: valueOf("--expect-plan"),
+  };
+}
+
+function cliArgs(): string[] {
+  const argv = (globalThis as { process?: { argv?: string[] } }).process?.argv;
+  if (Array.isArray(argv) && argv.length > 2) {
+    return argv.slice(2).filter((arg) => arg !== "--");
+  }
+  try {
+    return current().cmdline.slice(2).filter((arg) => arg !== "--" && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(arg));
+  } catch {
+    return [];
+  }
+}
+
+async function runCmd(
+  program: string,
+  args: string[],
+  cwd: string,
+  timeoutMs = 180_000,
+): Promise<{ success: boolean; code: number; text: string }> {
+  const out = await cmd(program, args).cwd(cwd).timeout(timeoutMs).maxOutputBytes(4_000_000).output();
+  return { success: out.success, code: out.code ?? (out.success ? 0 : 1), text: `${out.text()}\n${out.errorText()}` };
+}
+
+function fileExists(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    if (isNotFoundError(error)) return false;
+    throw error;
+  }
+}
+
+function readJson(path: string): Record<string, unknown> {
+  return JSON.parse(readTextFileSync(path)) as Record<string, unknown>;
+}
+
+function discoverPackages(root: string): { packages: PackageRecord[]; failures: string[] } {
+  const failures: string[] = [];
+  const packages: PackageRecord[] = [];
+  const jsrBase = join(root, "os/jsr");
+  const npmBase = join(root, "os/npm");
+  const jsrDirs = [...readdirSync(jsrBase)].filter((e) => e.isDirectory).map((e) => e.name).sort();
+  const npmDirs = [...readdirSync(npmBase)].filter((e) => e.isDirectory).map((e) => e.name).sort();
+  for (const short of jsrDirs) {
+    const manifest = readJson(join(jsrBase, short, "deno.json"));
+    if (manifest.publish === false) {
+      if (typeof manifest.version === "string") failures.push(`${short}: harness package must not carry a version`);
+      if (!npmDirs.includes(short)) continue;
+      failures.push(`${short}: harness package must not have an npm twin`);
+      continue;
+    }
+    packages.push({
+      short,
+      name: `@neotales/${short}`,
+      version: typeof manifest.version === "string" ? manifest.version : "",
+      jsrDir: `os/jsr/${short}`,
+      npmDir: `os/npm/${short}`,
+      jsrManifest: manifest,
+      npmManifest: {},
+      internalDeps: [],
+    });
+  }
+  for (const pkg of packages) {
+    const twinPath = join(npmBase, pkg.short, "package.json");
+    if (!fileExists(twinPath)) { failures.push(`${pkg.short}: missing npm twin`); continue; }
+    pkg.npmManifest = readJson(twinPath);
+    const deps = new Set<string>();
+    for (const field of ["dependencies", "optionalDependencies"] as const) {
+      const record = pkg.npmManifest[field] as Record<string, string> | undefined;
+      for (const dep of Object.keys(record ?? {})) {
+        if (dep.startsWith("@neotales/")) deps.add(dep.slice("@neotales/".length));
+      }
+    }
+    pkg.internalDeps = [...deps].filter((d) => packages.some((p) => p.short === d)).sort();
+  }
+  for (const short of npmDirs) {
+    if (!packages.some((p) => p.short === short)) failures.push(`${short}: orphan npm twin with no JSR package`);
+  }
+  return { packages, failures };
+}
+
+function alignPackages(
+  root: string,
+  packages: PackageRecord[],
+  tag: string | undefined,
+  failures: string[],
+): void {
+  for (const pkg of packages) {
+    if (!pkg.version) failures.push(`${pkg.short}: JSR version is missing`);
+    if (pkg.npmManifest.version !== pkg.version) {
+      failures.push(`${pkg.short}: npm version ${String(pkg.npmManifest.version)} != JSR version ${pkg.version}`);
+    }
+    for (const [manifest, dir] of [[pkg.jsrManifest, pkg.jsrDir], [pkg.npmManifest, pkg.npmDir]] as const) {
+      const repo = manifest.repository as { url?: string; directory?: string } | undefined;
+      if (repo?.url !== REPOSITORY_URL) failures.push(`${pkg.short}: repository.url must be ${REPOSITORY_URL}`);
+      if (repo?.directory !== dir) failures.push(`${pkg.short}: repository.directory must be ${dir}`);
+    }
+    const endePath = join(root, pkg.jsrDir, "ende.json");
+    if (fileExists(endePath)) {
+      const ende = readJson(endePath);
+      if (ende.version !== pkg.version) failures.push(`${pkg.short}: ende.json version != JSR version`);
+    }
+    const exclude = ((pkg.jsrManifest.publish as { exclude?: string[] } | undefined)?.exclude ?? []);
+    const hasLock = fileExists(join(root, pkg.jsrDir, "deno.lock"));
+    for (const missing of missingExcludes(exclude, hasLock)) {
+      failures.push(`${pkg.short}: publish.exclude is missing ${missing}`);
+    }
+  }
+  const versions = [...new Set(packages.map((p) => p.version))];
+  if (versions.length > 1) {
+    failures.push(`family version mismatch: ${packages.map((p) => `${p.short}=${p.version}`).join(", ")}`);
+  }
+  if (tag !== undefined) {
+    const parsed = parseBareSemverTag(tag);
+    if (!parsed) failures.push(`tag ${tag} is not a bare SemVer tag (^vX.Y.Z[-(alpha|beta|rc).N])`);
+    else for (const pkg of packages) {
+      if (pkg.version !== parsed.version) failures.push(`${pkg.short}: version ${pkg.version} != tag version ${parsed.version}`);
+    }
+  }
+}
+
+function auditPackageExports(root: string, pkg: PackageRecord, failures: string[]): void {
+  const files = new Map<string, string>();
+  const pkgAbs = join(root, pkg.jsrDir);
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir)) {
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory) walk(abs);
+      else if (entry.name.endsWith(".ts")) {
+        files.set(abs.slice(root.length + 1).replaceAll("\\", "/"), readTextFileSync(abs));
+      }
+    }
+  };
+  walk(pkgAbs);
+  const exportsMap = (pkg.jsrManifest.exports ?? {}) as Record<string, string>;
+  const targets = Object.values(exportsMap).filter((v) => typeof v === "string");
+  for (const violation of findExportViolations(pkg.jsrDir, targets, files)) {
+    failures.push(`${pkg.short}: ${violation}`);
+  }
+}
+
+async function fetchChecked(url: string): Promise<{ status: number; body: string }> {
+  const init: RequestInit = { headers: { accept: "application/json" } };
+  const timeoutCtor = (AbortSignal as { timeout?: (ms: number) => AbortSignal }).timeout;
+  if (typeof timeoutCtor === "function") init.signal = timeoutCtor(20_000);
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    throw new Error(`registry query failed closed (${url}): ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { status: response.status, body: await response.text() };
+}
+
+async function packPackage(root: string, pkg: PackageRecord, destDir: string): Promise<string> {
+  const result = await runCmd("pnpm", ["--dir", pkg.npmDir, "pack", "--pack-destination", destDir], root);
+  if (!result.success) throw new Error(`${pkg.short}: pnpm pack failed\n${result.text}`);
+  const tgz = [...readdirSync(destDir)]
+    .filter((e) => e.isFile && e.name.endsWith(".tgz"))
+    .map((e) => join(destDir, e.name))
+    .sort()[0];
+  if (!tgz) throw new Error(`${pkg.short}: pnpm pack produced no tarball`);
+  const bytes = readFileSync(tgz);
+  const b64 = await hashAsync("sha512", bytes, "base64");
+  return `sha512-${b64}`;
+}
+
+async function checkRef(root: string, tag: string): Promise<ParsedTag> {
+  const parsed = parseBareSemverTag(tag);
+  if (!parsed) {
+    throw new Error(`tag '${tag}' is not a bare SemVer tag (expected ^vX.Y.Z[-(alpha|beta|rc).N]; CalVer/area tags are rejected)`);
+  }
+  const ref = get("GITHUB_REF");
+  if (ref && ref.startsWith("refs/tags/") && ref !== `refs/tags/${tag}`) {
+    throw new Error(`GITHUB_REF ${ref} does not match tag ${tag}`);
+  }
+  const type = await runCmd("git", ["cat-file", "-t", `refs/tags/${tag}`], root, 30_000);
+  if (!type.success || type.text.split("\n")[0]?.trim() !== "tag") {
+    throw new Error(`refs/tags/${tag} is not an annotated tag (git cat-file -t != 'tag')`);
+  }
+  const sha = get("GITHUB_SHA");
+  if (sha) {
+    const head = await runCmd("git", ["rev-parse", "HEAD"], root, 30_000);
+    if (!head.success || head.text.split("\n")[0]?.trim() !== sha) {
+      throw new Error(`HEAD does not match GITHUB_SHA ${sha}`);
+    }
+    const tagged = await runCmd("git", ["rev-parse", `refs/tags/${tag}^{commit}`], root, 30_000);
+    if (!tagged.success || tagged.text.split("\n")[0]?.trim() !== sha) {
+      throw new Error(`refs/tags/${tag}^{commit} does not match GITHUB_SHA ${sha}`);
+    }
+  }
+  return parsed;
+}
+
+async function buildFreshPlan(
+  root: string,
+  packages: PackageRecord[],
+  tag: string,
+  opts: PreflightOptions,
+  failures: string[],
+): Promise<ReleasePlan> {
+  const decisions = new Map<string, { jsrAction: string; npmAction: string; integrity?: string }>();
+  const packDest = join(root, ".build/release-pack");
+  if (!opts.skipPack) {
+    ensureDirSync(packDest);
+    for (const pkg of packages) {
+      rmSync(packDest, { recursive: true });
+      mkdirSync(packDest, { recursive: true });
+      let integrity: string;
+      try {
+        integrity = await packPackage(root, pkg, packDest);
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error));
+        continue;
+      }
+      const tgzPath = [...readdirSync(packDest)].filter((e) => e.isFile && e.name.endsWith(".tgz"))
+        .map((e) => join(packDest, e.name)).sort()[0] as string;
+      const listing = await runCmd("tar", ["-tzf", tgzPath], root, 60_000);
+      const manifest = await runCmd("tar", ["-xOf", tgzPath, "package/package.json"], root, 60_000);
+      if (!listing.success || !manifest.success) {
+        failures.push(`${pkg.short}: could not inspect packed tarball`);
+        continue;
+      }
+      for (const violation of findPackedViolations(listing.text.split(/\r?\n/).filter(Boolean), manifest.text)) {
+        failures.push(`${pkg.short}: ${violation}`);
+      }
+      decisions.set(pkg.short, { jsrAction: "publish", npmAction: "publish", integrity });
+    }
+  } else {
+    for (const pkg of packages) decisions.set(pkg.short, { jsrAction: "publish", npmAction: "publish" });
+  }
+  if (!opts.skipRegistry) {
+    for (const pkg of packages) {
+      const decision = decisions.get(pkg.short) ?? { jsrAction: "publish", npmAction: "publish" };
+      try {
+        const jsr = await fetchChecked(`https://jsr.io/@neotales/${pkg.short}/meta.json`);
+        decision.jsrAction = classifyJsrMeta(jsr.status, jsr.body, pkg.version);
+        if (!opts.skipPack) {
+          const npm = await fetchChecked(
+            `https://registry.npmjs.org/@neotales%2F${pkg.short}/${pkg.version}`,
+          );
+          decision.npmAction = classifyNpmMeta(
+            npm.status, npm.body, pkg.name, pkg.version, decision.integrity ?? "",
+          );
+        }
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error));
+      }
+      decisions.set(pkg.short, decision);
+    }
+  }
+  return buildPlan(tag, packages, decisions);
+}
+
+async function main(): Promise<void> {
+  const opts = parseArgs(cliArgs(), (k) => get(k));
+  if (opts.mode === "none") {
+    throw new Error("usage: release-preflight.vts --check-ref|--preflight [--skip-registry] [--skip-pack] [--plan-out <path>] | --publish [--expect-plan <path>] [--tag <vX.Y.Z>]");
+  }
+  const root = resolve(join(import.meta.dirname, ".."));
+  const tag = opts.tag;
+  if (opts.mode === "check-ref") {
+    if (!tag) throw new Error("--check-ref requires a tag (RELEASE_TAG, GITHUB_REF_NAME, or --tag)");
+    const parsed = await checkRef(root, tag);
+    console.log(`ref OK: ${parsed.tag} -> version ${parsed.version} (dist-tag ${parsed.distTag})`);
+    return;
+  }
+  const { packages, failures } = discoverPackages(root);
+  alignPackages(root, packages, tag, failures);
+  if (failures.length) throw new Error(failures.join("\n"));
+  for (const pkg of packages) auditPackageExports(root, pkg, failures);
+  if (failures.length) throw new Error(failures.join("\n"));
+
+  const effectiveTag = tag ?? (packages.length ? `v${packages[0]?.version}` : "");
+  if (!parseBareSemverTag(effectiveTag)) {
+    throw new Error(`cannot derive a bare SemVer tag (got '${effectiveTag}'); set RELEASE_TAG or --tag`);
+  }
+
+  if (opts.mode === "preflight") {
+    for (const pkg of packages) {
+      const dry = await runCmd("deno", ["publish", "--dry-run"], join(root, pkg.jsrDir), 300_000);
+      if (!dry.success) throw new Error(`${pkg.short}: deno publish --dry-run failed\n${dry.text}`);
+      const files = parseDryRunFiles(dry.text);
+      if (!files.length) throw new Error(`${pkg.short}: deno publish --dry-run listed no files`);
+      for (const file of files) {
+        const rel = file.includes(pkg.jsrDir) ? file.slice(file.indexOf(pkg.jsrDir)) : file;
+        if (isTestFilePath(rel) || /(^|\/)(ende\.jsonc?|deno\.lock)$/.test(rel)) {
+          throw new Error(`${pkg.short}: deno publish --dry-run would publish ${rel}`);
+        }
+      }
+    }
+    const plan = await buildFreshPlan(root, packages, effectiveTag, opts, failures);
+    if (failures.length) throw new Error(failures.join("\n"));
+    const outPath = resolve(join(root, opts.planOut));
+    ensureDirSync(join(outPath, ".."));
+    writeTextFileSync(outPath, `${JSON.stringify(plan)}\n`);
+    console.log(`preflight OK: ${plan.version} (${plan.packages.length} packages, skip-registry=${opts.skipRegistry})`);
+    for (const pkg of plan.packages) {
+      console.log(`${pkg.short}: jsr=${pkg.jsrAction} npm=${pkg.npmAction}${pkg.integrity ? ` integrity=${pkg.integrity}` : ""}`);
+    }
+    console.log(`plan written to ${opts.planOut}`);
+    return;
+  }
+
+  // publish
+  if (!tag) throw new Error("--publish requires a tag (RELEASE_TAG, GITHUB_REF_NAME, or --tag)");
+  const ref = get("GITHUB_REF");
+  if (ref && !ref.startsWith("refs/tags/v")) {
+    throw new Error(`--publish requires a tag ref, got GITHUB_REF=${ref}`);
+  }
+  await checkRef(root, tag);
+  const plan = await buildFreshPlan(root, packages, tag, opts, failures);
+  if (failures.length) throw new Error(failures.join("\n"));
+  if (opts.expectPlan) {
+    const expected = JSON.parse(readTextFileSync(resolve(join(root, opts.expectPlan)))) as ReleasePlan;
+    const problems = verifyPlanMatches(plan, expected);
+    if (problems.length) throw new Error(`--expect-plan mismatch:\n${problems.join("\n")}`);
+  }
+  const byShort = new Map(packages.map((p) => [p.short, p]));
+  const planByShort = new Map(plan.packages.map((p) => [p.short, p]));
+  for (const short of plan.order) {
+    const pkg = byShort.get(short) as PackageRecord;
+    const planned = planByShort.get(short) as PlanPackage;
+    if (planned.jsrAction === "publish") {
+      const out = await runCmd("deno", ["publish"], join(root, pkg.jsrDir), 600_000);
+      if (!out.success) throw new Error(`${short}: deno publish failed\n${out.text}`);
+      console.log(`${short}: JSR published`);
+    }
+    if (planned.npmAction === "publish") {
+      const out = await runCmd(
+        "pnpm",
+        ["--dir", pkg.npmDir, "publish", "--access", "public", "--tag", plan.distTag],
+        root,
+        600_000,
+      );
+      if (!out.success) throw new Error(`${short}: pnpm publish failed\n${out.text}`);
+      console.log(`${short}: npm published (dist-tag ${plan.distTag})`);
+    }
+  }
+  console.log(`publish OK: ${plan.version}`);
+}
+
+if ((import.meta as { main?: boolean }).main) await main();

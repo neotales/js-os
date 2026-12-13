@@ -1,0 +1,156 @@
+import assert from "vael:assert";
+import test, { run } from "vael:test";
+import {
+  buildPlan,
+  classifyJsrMeta,
+  classifyNpmMeta,
+  distTagFor,
+  findExportViolations,
+  findPackedViolations,
+  isTestFilePath,
+  missingExcludes,
+  parseArgs,
+  parseBareSemverTag,
+  parseDryRunFiles,
+  topoOrder,
+  verifyPlanMatches,
+} from "./release-preflight.vts";
+import { groupCommits, parseConventionalSubject, sanitizeSubject } from "./release-notes.vts";
+
+test("strict bare SemVer tag regex accepts family tags", () => {
+  assert.strictEquals(parseBareSemverTag("v0.1.0-alpha.1")?.version, "0.1.0-alpha.1");
+  assert.strictEquals(parseBareSemverTag("v0.1.0-alpha.1")?.distTag, "alpha");
+  assert.strictEquals(parseBareSemverTag("v1.2.3")?.distTag, "latest");
+  assert.strictEquals(parseBareSemverTag("v1.2.3-rc.0")?.distTag, "rc");
+});
+
+test("strict bare SemVer tag regex rejects CalVer and loose tags", () => {
+  for (const tag of ["v2026.08.14-r1", "std/v1.2.3", "v1.2", "v01.2.3", "v1.2.3-next.1", "v1.2.3-alpha.0.1", "1.2.3", "v1.2.3-beta"]) {
+    assert.strictEquals(parseBareSemverTag(tag), null, tag);
+  }
+});
+
+test("distTagFor maps prereleases", () => {
+  assert.strictEquals(distTagFor("0.1.0"), "latest");
+  assert.strictEquals(distTagFor("0.1.0-beta.2"), "beta");
+});
+
+test("topoOrder respects dependencies with alphabetical tie-break", () => {
+  const order = topoOrder([
+    { short: "b", internalDeps: ["a"] },
+    { short: "a", internalDeps: [] },
+    { short: "c", internalDeps: [] },
+  ]);
+  assert.strictEquals(order.join(","), "a,b,c");
+  assert.throws(() => topoOrder([{ short: "a", internalDeps: ["b"] }, { short: "b", internalDeps: ["a"] }]));
+});
+
+test("isTestFilePath detects test and harness files", () => {
+  for (const p of ["os/jsr/x/mod.test.ts", "a/b_spec.ts", "a/x.test.mjs", "pkg/test/run.ts", "pkg/test/main.ts"]) {
+    assert.strictEquals(isTestFilePath(p), true, p);
+  }
+  assert.strictEquals(isTestFilePath("os/jsr/x/mod.ts"), false);
+  assert.strictEquals(isTestFilePath("os/jsr/x/testdata.ts"), false);
+});
+
+test("missingExcludes accepts the manifest globs in this repo", () => {
+  const exclude = ["**/*.test.ts", "**/*_test.ts", "**/*.spec.ts", "**/test/run.ts", "ende.json", "ende.jsonc"];
+  assert.strictEquals(missingExcludes(exclude, false).length, 0);
+  assert.ok(missingExcludes(exclude, true).includes("deno.lock"));
+  assert.ok(missingExcludes([], false).includes("ende.json"));
+});
+
+test("parseDryRunFiles extracts file URLs", () => {
+  const files = parseDryRunFiles("Success Dry run\nfile:///repo/os/jsr/x/mod.ts\nfile:///repo/os/jsr/x/README.md extra\n");
+  assert.strictEquals(files.length, 2);
+  assert.strictEquals(parseDryRunFiles("no files here").length, 0);
+});
+
+test("findPackedViolations flags workspace pins, tests, and sources", () => {
+  const bad = findPackedViolations(
+    ["package/package.json", "package/esm/mod.test.js", "package/esm/mod.ts", "package/ende.json"],
+    JSON.stringify({ dependencies: { a: "workspace:*" } }),
+  );
+  assert.strictEquals(bad.length, 4);
+  const good = findPackedViolations(
+    ["package/package.json", "package/esm/mod.js", "package/types/mod.d.ts"],
+    JSON.stringify({ name: "@neotales/x", version: "0.1.0-alpha.1" }),
+  );
+  assert.strictEquals(good.length, 0);
+});
+
+test("classifyJsrMeta fails closed on malformed bodies and 5xx", () => {
+  assert.strictEquals(classifyJsrMeta(404, "", "0.1.0-alpha.1"), "publish");
+  assert.strictEquals(
+    classifyJsrMeta(200, JSON.stringify({ scope: "@neotales", name: "x", versions: { "0.1.0-alpha.1": {} } }), "0.1.0-alpha.1"),
+    "skip-existing",
+  );
+  assert.strictEquals(
+    classifyJsrMeta(200, JSON.stringify({ scope: "@neotales", name: "x", versions: {} }), "0.1.0-alpha.1"),
+    "publish",
+  );
+  assert.throws(() => classifyJsrMeta(500, "", "0.1.0-alpha.1"));
+  assert.throws(() => classifyJsrMeta(200, "not json", "0.1.0-alpha.1"));
+  assert.throws(() => classifyJsrMeta(200, JSON.stringify({ name: "x" }), "0.1.0-alpha.1"));
+});
+
+test("classifyNpmMeta requires matching integrity for verified-skip", () => {
+  const body = JSON.stringify({
+    name: "@neotales/x",
+    version: "0.1.0-alpha.1",
+    dist: { integrity: "sha512-abc", tarball: "https://example.invalid/x.tgz" },
+  });
+  assert.strictEquals(classifyNpmMeta(404, "", "@neotales/x", "0.1.0-alpha.1", "sha512-abc"), "publish");
+  assert.strictEquals(classifyNpmMeta(200, body, "@neotales/x", "0.1.0-alpha.1", "sha512-abc"), "verified-skip");
+  assert.throws(() => classifyNpmMeta(200, body, "@neotales/x", "0.1.0-alpha.1", "sha512-other"));
+  assert.throws(() => classifyNpmMeta(503, "", "@neotales/x", "0.1.0-alpha.1", "sha512-abc"));
+});
+
+test("buildPlan and verifyPlanMatches agree on set, version, and dirs", () => {
+  const packages = [
+    { short: "b", name: "@neotales/b", version: "0.1.0-alpha.1", jsrDir: "os/jsr/b", npmDir: "os/npm/b", internalDeps: ["a"] },
+    { short: "a", name: "@neotales/a", version: "0.1.0-alpha.1", jsrDir: "os/jsr/a", npmDir: "os/npm/a", internalDeps: [] },
+  ];
+  const plan = buildPlan("v0.1.0-alpha.1", packages, new Map());
+  assert.strictEquals(plan.order.join(","), "a,b");
+  assert.strictEquals(plan.distTag, "alpha");
+  assert.strictEquals(verifyPlanMatches(plan, plan).length, 0);
+  const tampered = JSON.parse(JSON.stringify(plan)) as typeof plan;
+  (tampered.packages[0] as { version: string }).version = "9.9.9";
+  assert.ok(verifyPlanMatches(plan, tampered).length > 0);
+  assert.throws(() => buildPlan("v2026.01.01-r1", packages, new Map()));
+});
+
+test("findExportViolations catches harness imports and escapes", () => {
+  const files = new Map([
+    ["os/jsr/x/mod.ts", 'import { test } from "@neotales/test";\nexport * from "./ok.ts";\n'],
+    ["os/jsr/x/ok.ts", "export const ok = 1;\n"],
+    ["os/jsr/x/escape.ts", 'import { y } from "../../y.ts";\nexport const z = y;\n'],
+  ]);
+  const violations = findExportViolations("os/jsr/x", ["./mod.ts", "./escape.ts"], files);
+  assert.strictEquals(violations.length, 2);
+});
+
+test("parseArgs reads modes, flags, and env fallbacks", () => {
+  const strict = parseArgs(["--preflight", "--skip-registry", "--plan-out", ".build/p.json"], () => undefined);
+  assert.strictEquals(strict.mode, "preflight");
+  assert.strictEquals(strict.skipRegistry, true);
+  assert.strictEquals(strict.planOut, ".build/p.json");
+  const fromEnv = parseArgs([], (k) => (k === "RELEASE_PREFLIGHT_MODE" ? "check-ref" : k === "GITHUB_REF_NAME" ? "v1.2.3" : undefined));
+  assert.strictEquals(fromEnv.mode, "check-ref");
+  assert.strictEquals(fromEnv.tag, "v1.2.3");
+  assert.strictEquals(parseArgs(["--publish"], () => undefined).mode, "publish");
+});
+
+test("conventional subject parsing and sanitizing", () => {
+  const feat = parseConventionalSubject("feat(os): add thing");
+  assert.strictEquals(feat.type, "feat");
+  assert.strictEquals(feat.scope, "os");
+  assert.strictEquals(parseConventionalSubject("fix!: break it").breaking, true);
+  assert.strictEquals(parseConventionalSubject("random subject").type, "other");
+  assert.strictEquals(sanitizeSubject("a\u001b[31mred\u001b[0m | pipe <tag>"), "ared \\| pipe &lt;tag&gt;");
+  const groups = groupCommits([parseConventionalSubject("fix!: x"), parseConventionalSubject("feat: y")]);
+  assert.strictEquals(groups[0]?.heading, "Breaking changes");
+});
+
+if ((import.meta as { main?: boolean }).main) await run();

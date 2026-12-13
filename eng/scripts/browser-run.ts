@@ -1,7 +1,7 @@
 // Playwright library lifecycle for one bundled browser suite.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 export type BrowserLane = "firefox" | "webkit";
 
@@ -51,7 +51,7 @@ function serveStatic(dir: string) {
       const url = new URL(request.url);
       const path = url.pathname === "/" ? "/index.html" : url.pathname;
       const target = join(dir, path);
-      if (!target.startsWith(dir) || !existsSync(target)) return new Response("missing", { status: 404 });
+      if (!target.startsWith(dir + sep) || !existsSync(target)) return new Response("missing", { status: 404 });
       return new Response(Bun.file(target));
     },
   });

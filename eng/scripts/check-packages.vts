@@ -1,11 +1,29 @@
 // Check or repair package identity metadata for the five public OS packages.
-// Invoke with OS_PACKAGES_MODE=check|sync; VJS does not reliably forward args.
+// Mode comes from --check/--sync, else OS_PACKAGES_MODE=check|sync (default
+// check). VJS does not reliably forward trailing args in every profile, so
+// the env var remains as the fallback; see issue 0001.
 import { readTextFileSync, readdirSync, writeTextFileSync } from "vael:fs";
 import { join } from "vael:path";
 import { get } from "vael:env";
+import { current } from "vael:os/proc";
 
 const root = join(import.meta.dirname, "../..");
-const mode = get("OS_PACKAGES_MODE") ?? "check";
+const args = cliArgs();
+const mode = args.includes("--sync") ? "sync"
+  : args.includes("--check") ? "check"
+  : get("OS_PACKAGES_MODE") ?? "check";
+
+function cliArgs(): string[] {
+  const argv = (globalThis as { process?: { argv?: string[] } }).process?.argv;
+  if (Array.isArray(argv) && argv.length > 2) {
+    return argv.slice(2).filter((arg) => arg !== "--");
+  }
+  try {
+    return current().cmdline.slice(2).filter((arg) => arg !== "--" && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(arg));
+  } catch {
+    return [];
+  }
+}
 if (mode !== "check" && mode !== "sync") {
   throw new Error("OS_PACKAGES_MODE must be check or sync");
 }

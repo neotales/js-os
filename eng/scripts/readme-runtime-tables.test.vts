@@ -1,0 +1,32 @@
+import assert from "vael:assert";
+import { readTextFileSync, readdirSync } from "vael:fs";
+import { join } from "vael:path";
+import test, { run } from "vael:test";
+
+const root = join(import.meta.dirname, "../..");
+
+function modules(): string[] {
+  return [...readdirSync(join(root, "os/jsr"))]
+    .filter((entry) => entry.isDirectory)
+    .map((entry) => entry.name);
+}
+
+test("publishable module READMEs use vertical runtime tables", () => {
+  for (const name of modules()) {
+    const dir = join(root, "os/jsr", name);
+    const metadata = JSON.parse(readTextFileSync(join(dir, "deno.json"))) as {
+      publish?: boolean | { include?: boolean };
+    };
+    if (metadata.publish?.include === false || metadata.publish === false) continue;
+    const readme = readTextFileSync(join(dir, "README.md"));
+    assert.ok(/^#{1,3} Runtime support$/im.test(readme), `os/${name} has runtime support heading`);
+    const heading = readme.search(/^#{1,3} Runtime support$/im);
+    const lines = readme.slice(heading).split("\n").filter((line) => line.startsWith("|"));
+    assert.ok(lines.length >= 3, `os/${name} has a runtime table`);
+    assert.ok(/^\| Runtime \|/i.test(lines[0] ?? ""), `os/${name} table is vertical`);
+    assert.ok(lines.slice(2).every((line) => /^\| [^|]+ \|/.test(line)), `os/${name} rows each represent a runtime`);
+    assert.ok(!lines.some((line) => /\| (Deno|Node\.js|Bun) \|/.test(line.slice(1))), `os/${name} is not a horizontal matrix`);
+  }
+});
+
+if ((import.meta as { main?: boolean }).main) await run();
