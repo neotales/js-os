@@ -12,7 +12,7 @@ Choose the `vjs` archive matching your operating system and architecture, downlo
 example, on Linux x86-64:
 
 ```sh
-version=v0.0.0-alpha.15
+version=v0.0.0-alpha.16
 archive="vjs-${version}-linux-amd64.tar.gz"
 base="https://github.com/neotales/vaeljs/releases/download/${version}"
 curl --fail --location --show-error "${base}/${archive}" -o "$archive"
@@ -45,9 +45,10 @@ bun run test:deno -- os/is-elevated
 
 Only run tests which are safe on the current host. In particular, tests involving real credential stores or registry writes must not run as part of a portable check.
 
-`bun run test:vaeljs` runs the same generated suites under VaelJS alpha.15 with
+`bun run test:vaeljs` runs the same generated suites under VaelJS alpha.16 with
 Node compatibility and Node globals enabled; `test:vaeljs-native` disables both.
-The launcher rewrites workspace imports to local relative paths before execution.
+The `vaeljs-lite` and `vaeljs-lite-native` lanes run the Lite executable with
+matching profiles. The launcher rewrites workspace imports to local relative paths before execution.
 These runs exercise actual host runtime behavior, not a mock. A test skipped by
 its platform/capability guard is reported by the suite as skipped; a missing
 runtime is a lane failure, not a pass. Native mode does not promise Node APIs:
@@ -60,7 +61,7 @@ both VaelJS configurations. Each lane has its own launcher timeout; unavailable
 tools remain failures and the matrix exits non-zero rather than treating them
 as passed.
 
-The current matrix run covers every production package and all 15 lanes
+The recorded historical full-runtime baseline covers every production package and all 15 lanes
 (75 package/lane results). `TEST_LANES` and `TEST_PACKAGES` accept comma-separated
 subsets, for example:
 
@@ -86,7 +87,7 @@ F = failed; U = unavailable):
 | win-cred | P | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
 | win-registry | P | P | P | P | P | P | P | P | P | P | P | P | U | F | P |
 
-Aggregate (latest run): 69 passed with skips, 5 unavailable, 1 failed. All five
+Historical full-runtime aggregate: 69 passed with skips, 5 unavailable, 1 failed. All five
 unavailable results are WebKit for missing host libraries. The remaining
 failure is VaelJS compatibility for win-registry (43 passed, 1 failed, 4
 skipped); the independent UTF-16 fixture mismatch is described below.
@@ -103,19 +104,18 @@ The runtimes used were Bun 1.4.5, Node 26.15.0, Deno 2.9.9, Ende 2026.11.06,
 QuickJS-ng 0.18.0, workerd 1.20261109.1, txiki.js v26.11.0, Playwright 1.65.0
 (system Chromium 159.0.8154.58; Playwright Firefox 159.0, build 1572;
 WebKit build 2388), JerryScript 3.0.0,
-ClearScript 7.5.0 on .NET SDK 11.0.100, and VaelJS 0.0.0-alpha.15. WebKit used
+ClearScript 7.5.0 on .NET SDK 11.0.100, and the historical VaelJS alpha.15 run. WebKit used
 the cached Playwright build but could not launch without the host libraries.
 
-The runtime lanes are real runtimes, not mocks. Their test contents are mixed:
+The historical runtime lanes are real runtimes, not mocks. Their test contents are mixed:
 the binding/lifecycle tests use safe fake native calls; platform-specific
 availability probes use the real host; and actual credential-store/keyring
-mutations and registry writes are intentionally disabled. The remaining
-VaelJS failure is an actual runtime mismatch, not a mock failure or unavailable
-capability: registry UTF-16 decoding differs for the “high surrogate plus odd
-byte” fixture. Compatibility-mode libsecret now stays unavailable instead of
-entering the unsupported `createRequire()` shim.
+mutations and registry writes are intentionally disabled. The alpha.15
+VaelJS compatibility failure was an actual registry UTF-16 mismatch for the
+“high surrogate plus odd byte” fixture. Compatibility-mode libsecret now stays
+unavailable instead of entering the unsupported `createRequire()` shim.
 
-## VaelJS results (alpha.15, Linux x86-64)
+## Historical VaelJS results (alpha.15, Linux x86-64)
 
 The lanes execute transpiled local graphs from `transpileModules`, which rewrites
 workspace specifiers to local `.js` siblings and erases TS-only syntax. This is
@@ -134,6 +134,19 @@ These are real behavior mismatches, not unavailable host capabilities. Some
 other tests intentionally skip on this Linux host or when a capability (for
 example, forced GC) is absent; those skips do not establish native support.
 Neither suite accesses credential stores or writes the registry.
+
+## Current VaelJS runtime matrix (alpha.16, Linux x86-64)
+
+The four profiles (compatibility and native for both `vjs` and `vjs-lite`) were
+run across all five OS packages: 20 package/lane results, all passed with
+capability/platform skips. In each `win-registry` profile, the independent
+TextDecoder fixture including “high surrogate plus odd byte” passed (44 passed,
+0 failed, 4 skipped). No registry or credential-store operations were enabled.
+The scoped command is
+`TEST_LANES=vaeljs,vaeljs-native,vaeljs-lite,vaeljs-lite-native bun run test:matrix`.
+Alpha.15 historical and alpha.16 current reports are preserved respectively in
+`.build/vael-alpha15.json` and `.build/vael-alpha16.json` (ignored local build
+artifacts).
 
 ## Provenance
 

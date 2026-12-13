@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=v0.0.0-alpha.15
+          version=v0.0.0-alpha.16
           archive="vjs-${version}-linux-amd64.tar.gz"
           base="https://github.com/neotales/vaeljs/releases/download/${version}"
           curl --fail --location --silent --show-error "${base}/${archive}" -o "$RUNNER_TEMP/${archive}"
@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=v0.0.0-alpha.15
+          version=v0.0.0-alpha.16
           archive="vjs-lite-${version}-linux-amd64.tar.gz"
           base="https://github.com/neotales/vaeljs/releases/download/${version}"
           curl --fail --location --silent --show-error "${base}/${archive}" -o "$RUNNER_TEMP/${archive}"
@@ -94,17 +94,26 @@ jobs:
       - name: Test VaelJS Lite native profile
         run: bun run test:vaeljs-lite-native -- os/is-elevated
 
-      - name: Verify focused VaelJS matrix reporting
+      - name: Verify safe VaelJS runtime matrix
         shell: bash
         run: |
           set -euo pipefail
-          TEST_LANES=vaeljs,vaeljs-native TEST_PACKAGES=is-elevated bun run test:matrix
+          TEST_LANES=vaeljs,vaeljs-native,vaeljs-lite,vaeljs-lite-native bun run test:matrix
+          # The single quotes preserve the JavaScript program literally.
+          # shellcheck disable=SC2016
           vjs --no-config --no-allow-remote --no-npm --node-globals -e '
             import { readTextFileSync } from "vael:fs";
             const report = JSON.parse(readTextFileSync(".build/test-matrix.json"));
-            if (report.packages.join() !== "is-elevated") throw new Error("matrix package filter was not honored");
-            if (report.lanes.join() !== "vaeljs,vaeljs-native") throw new Error("matrix lane filter was not honored");
-            if (report.results.length !== 2 || report.results.some((item) => !["passed", "passed with skips"].includes(item.status))) {
-              throw new Error("focused VaelJS matrix did not report two passing results");
+            const lanes = "vaeljs,vaeljs-native,vaeljs-lite,vaeljs-lite-native";
+            const packages = "darwin-keychain,is-elevated,linux-libsecret,win-cred,win-registry";
+            if (report.packages.join() !== packages) throw new Error("safe package matrix was not honored");
+            if (report.lanes.join() !== lanes) throw new Error("VaelJS lane matrix was not honored");
+            if (report.results.length !== 20 || report.results.some((item) => !["passed", "passed with skips"].includes(item.status))) {
+              throw new Error("safe VaelJS matrix did not report 20 passing results");
+            }
+            for (const item of report.results.filter((result) => result.package === "win-registry")) {
+              if (!item.output.includes("pass string decoding matches independent TextDecoder fixtures")) {
+                throw new Error(`${item.lane} did not pass the independent UTF-16 fixture`);
+              }
             }
           '
