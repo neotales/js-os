@@ -4,6 +4,7 @@ import {
   buildPlan,
   classifyJsrMeta,
   classifyNpmMeta,
+  comparePlan,
   distTagFor,
   findExportViolations,
   findPackedViolations,
@@ -13,7 +14,6 @@ import {
   parseBareSemverTag,
   parseDryRunFiles,
   topoOrder,
-  verifyPlanMatches,
 } from "./release-preflight.vts";
 import { groupCommits, parseConventionalSubject, sanitizeSubject } from "./release-notes.vts";
 
@@ -81,17 +81,23 @@ test("findPackedViolations flags workspace pins, tests, and sources", () => {
 
 test("classifyJsrMeta fails closed on malformed bodies and 5xx", () => {
   assert.strictEquals(classifyJsrMeta(404, "", "0.1.0-alpha.1"), "publish");
+  // Live JSR meta.json reports the scope without the "@" prefix.
+  assert.strictEquals(
+    classifyJsrMeta(200, JSON.stringify({ scope: "neotales", name: "x", versions: { "0.1.0-alpha.1": {} } }), "0.1.0-alpha.1"),
+    "skip-existing",
+  );
   assert.strictEquals(
     classifyJsrMeta(200, JSON.stringify({ scope: "@neotales", name: "x", versions: { "0.1.0-alpha.1": {} } }), "0.1.0-alpha.1"),
     "skip-existing",
   );
   assert.strictEquals(
-    classifyJsrMeta(200, JSON.stringify({ scope: "@neotales", name: "x", versions: {} }), "0.1.0-alpha.1"),
+    classifyJsrMeta(200, JSON.stringify({ scope: "neotales", name: "x", versions: {} }), "0.1.0-alpha.1"),
     "publish",
   );
   assert.throws(() => classifyJsrMeta(500, "", "0.1.0-alpha.1"));
   assert.throws(() => classifyJsrMeta(200, "not json", "0.1.0-alpha.1"));
-  assert.throws(() => classifyJsrMeta(200, JSON.stringify({ name: "x" }), "0.1.0-alpha.1"));
+  assert.throws(() => classifyJsrMeta(200, JSON.stringify({ scope: "neotales", name: "x" }), "0.1.0-alpha.1"));
+  assert.throws(() => classifyJsrMeta(200, JSON.stringify({ scope: "other", name: "x", versions: {} }), "0.1.0-alpha.1"));
 });
 
 test("classifyNpmMeta requires matching integrity for verified-skip", () => {
@@ -106,7 +112,7 @@ test("classifyNpmMeta requires matching integrity for verified-skip", () => {
   assert.throws(() => classifyNpmMeta(503, "", "@neotales/x", "0.1.0-alpha.1", "sha512-abc"));
 });
 
-test("buildPlan and verifyPlanMatches agree on set, version, and dirs", () => {
+test("buildPlan builds a topological, version-aligned plan", () => {
   const packages = [
     { short: "b", name: "@neotales/b", version: "0.1.0-alpha.1", jsrDir: "os/jsr/b", npmDir: "os/npm/b", internalDeps: ["a"] },
     { short: "a", name: "@neotales/a", version: "0.1.0-alpha.1", jsrDir: "os/jsr/a", npmDir: "os/npm/a", internalDeps: [] },
@@ -114,11 +120,74 @@ test("buildPlan and verifyPlanMatches agree on set, version, and dirs", () => {
   const plan = buildPlan("v0.1.0-alpha.1", packages, new Map());
   assert.strictEquals(plan.order.join(","), "a,b");
   assert.strictEquals(plan.distTag, "alpha");
-  assert.strictEquals(verifyPlanMatches(plan, plan).length, 0);
-  const tampered = JSON.parse(JSON.stringify(plan)) as typeof plan;
-  (tampered.packages[0] as { version: string }).version = "9.9.9";
-  assert.ok(verifyPlanMatches(plan, tampered).length > 0);
+  assert.strictEquals(plan.version, "0.1.0-alpha.1");
+  comparePlan(structuredClone(plan), structuredClone(plan));
   assert.throws(() => buildPlan("v2026.01.01-r1", packages, new Map()));
+});
+
+test("comparePlan enforces TOCTOU: identical plans and publish->skip pass", () => {
+  const base = {
+    tag: "v0.1.0-alpha.1",
+    version: "0.1.0-alpha.1",
+    distTag: "alpha",
+    order: ["chars", "args"],
+    packages: [
+      {
+        name: "@neotales/chars", short: "chars", version: "0.1.0-alpha.1",
+        jsrDir: "os/jsr/chars", npmDir: "os/npm/chars",
+        jsrAction: "publish", npmAction: "publish", integrity: "sha512-aaa",
+      },
+      {
+        name: "@neotales/args", short: "args", version: "0.1.0-alpha.1",
+        jsrDir: "os/jsr/args", npmDir: "os/npm/args",
+        jsrAction: "skip-existing", npmAction: "verified-skip", integrity: "sha512-bbb",
+      },
+    ],
+  };
+  // Identical plan passes.
+  comparePlan(structuredClone(base), structuredClone(base));
+  // Registry appeared between preflight and publish: publish -> skip-* is
+  // the only tolerated transition (both fields, either skip spelling).
+  const driftedToSkip = structuredClone(base);
+  driftedToSkip.packages[0]!.jsrAction = "skip-existing";
+  driftedToSkip.packages[0]!.npmAction = "verified-skip";
+  comparePlan(structuredClone(base), driftedToSkip);
+});
+
+test("comparePlan fails closed on integrity, identity, order, and reverse drift", () => {
+  const base = {
+    tag: "v0.1.0-alpha.1",
+    version: "0.1.0-alpha.1",
+    distTag: "alpha",
+    order: ["chars"],
+    packages: [
+      {
+        name: "@neotales/chars", short: "chars", version: "0.1.0-alpha.1",
+        jsrDir: "os/jsr/chars", npmDir: "os/npm/chars",
+        jsrAction: "publish", npmAction: "publish", integrity: "sha512-aaa",
+      },
+    ],
+  };
+  const mutations: Array<(p: typeof base) => void> = [
+    (p) => { p.packages[0]!.integrity = "sha512-changed"; },
+    (p) => { p.packages[0]!.name = "@neotales/other"; },
+    (p) => { p.packages[0]!.version = "0.1.0-alpha.2"; },
+    (p) => { p.packages[0]!.jsrDir = "os/jsr/other"; },
+    (p) => { p.packages[0]!.npmDir = "os/npm/other"; },
+    (p) => { p.order = ["other", "chars"]; },
+    (p) => { p.tag = "v0.1.0-alpha.2"; p.version = "0.1.0-alpha.2"; },
+  ];
+  for (const mutate of mutations) {
+    const actual = structuredClone(base);
+    mutate(actual);
+    assert.throws(() => comparePlan(structuredClone(base), actual));
+  }
+  // Reverse drift: a version that preflight saw as skipped reappearing as
+  // publish must fail closed rather than republish.
+  const skipped = structuredClone(base);
+  skipped.packages[0]!.jsrAction = "skip-existing";
+  skipped.packages[0]!.npmAction = "verified-skip";
+  assert.throws(() => comparePlan(skipped, structuredClone(base)));
 });
 
 test("findExportViolations catches harness imports and escapes", () => {
@@ -136,10 +205,20 @@ test("parseArgs reads modes, flags, and env fallbacks", () => {
   assert.strictEquals(strict.mode, "preflight");
   assert.strictEquals(strict.skipRegistry, true);
   assert.strictEquals(strict.planOut, ".build/p.json");
+  assert.strictEquals(strict.allowMissingTag, false);
   const fromEnv = parseArgs([], (k) => (k === "RELEASE_PREFLIGHT_MODE" ? "check-ref" : k === "GITHUB_REF_NAME" ? "v1.2.3" : undefined));
   assert.strictEquals(fromEnv.mode, "check-ref");
   assert.strictEquals(fromEnv.tag, "v1.2.3");
+  assert.strictEquals(fromEnv.tagExplicit, false);
   assert.strictEquals(parseArgs(["--publish"], () => undefined).mode, "publish");
+  const missing = parseArgs(["--preflight", "--allow-missing-tag"], (k) => (k === "GITHUB_REF_NAME" ? "dev" : undefined));
+  assert.strictEquals(missing.allowMissingTag, true);
+  assert.strictEquals(missing.tag, "dev");
+  assert.strictEquals(missing.tagExplicit, false);
+  const explicit = parseArgs(["--preflight", "--tag", "v0.1.0-alpha.1"], () => undefined);
+  assert.strictEquals(explicit.tagExplicit, true);
+  const explicitEnv = parseArgs(["--preflight"], (k) => (k === "RELEASE_TAG" ? "v0.1.0-alpha.1" : undefined));
+  assert.strictEquals(explicitEnv.tagExplicit, true);
 });
 
 test("conventional subject parsing and sanitizing", () => {

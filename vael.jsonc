@@ -78,8 +78,8 @@
       "description": "Run fast multi-runtime benchmarks; writes .build/bench.json and docs/benchmarks.md"
     },
     "release:preflight": {
-      "command": "vjs eng/release-preflight.vts --preflight --skip-registry",
-      "description": "Offline dry-run: manifest alignment, deno dry-run, and pack checks"
+      "command": "vjs eng/release-preflight.vts --preflight --allow-missing-tag",
+      "description": "Dry-run JSR/npm packaging, version alignment, and live registry checks"
     },
     "release:notes": {
       "command": "vjs eng/release-notes.vts --allow-missing-tag",
@@ -87,7 +87,7 @@
     },
     "check": {
       "description": "Run standard os validation and core runtime gates",
-      "dependencies": ["check:ende", "check:packages", "check:pins", "check:libsecret-abi", "check:readmes", "test:types", "test:bun", "test:node", "test:deno", "test:vaeljs", "test:vaeljs-native"],
+      "dependencies": ["check:ende", "check:packages", "check:pins", "check:libsecret-abi", "check:readmes", "test:types", "test:bun", "test:node", "test:deno", "test:vaeljs", "test:vaeljs-native", "test:vaeljs-lite", "test:vaeljs-lite-native"],
       "command": "echo 'js-os checks passed'"
     }
   }

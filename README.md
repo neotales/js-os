@@ -2,7 +2,9 @@
 
 Standalone extraction of the operating-system libraries from `neotales/js-lib`. It contains five JSR packages and their generated npm twins: Darwin Keychain, Linux libsecret, elevation detection, Windows Credential Manager, and Windows Registry.
 
-The package names, package IDs, and versions are preserved from the source tree. The npm twins are generated output; edit the JSR package sources and regenerate them with `bun run transpile`.
+The package names, package IDs, and versions are preserved from the source tree. The npm twins are generated output; edit the JSR package sources and regenerate them with `vjs transpile`.
+
+> **Pre-1.0 stability notice:** all five packages are at `0.1.0-alpha.1`. This is pre-1.0 software, so APIs may change between prereleases. See [`CHANGELOG.md`](./CHANGELOG.md) for the breaking-change and migration guide, [`RELEASE.md`](./RELEASE.md) for the release process, and [`docs/benchmarks.md`](./docs/benchmarks.md) for the measured runtime baseline.
 
 ## Quickstart
 
@@ -21,14 +23,23 @@ grep "  ${archive}$" SHA256SUMS.txt | sha256sum --check --strict
 tar -xzf "$archive"
 ```
 
-Put the extracted `vjs` executable on `PATH`, then run the repository checks:
+Put the extracted `vjs` executable on `PATH`, then list and run the repository tasks:
 
 ```sh
 vjs --version
-bun run check:packages
-bun run check:ende
-bun run sync:packages # repair package identity metadata, if needed
-bun run sync:ende     # regenerate Ende manifests from Deno manifests
+vjs tasks           # list tasks from vael.jsonc
+vjs check           # main gate: manifests, typecheck, runtime lanes
+vjs check:packages  # verify package identity metadata
+vjs check:ende      # verify ende.json matches deno.json
+vjs sync:packages   # repair package identity metadata, if needed
+vjs sync:ende       # regenerate Ende manifests from Deno manifests
+```
+
+For the live pre-tag release dry run and the benchmark baseline:
+
+```sh
+vjs release:preflight   # live npm + JSR preflight (no tag required)
+vjs bench:fast          # write .build/bench.json and docs/benchmarks.md
 ```
 
 For library use, install `@neotales/is-elevated` from JSR or npm and import its `isElevated`
@@ -38,15 +49,15 @@ their native OS dependencies and are not substitutes for a portable mock.
 ## Tests
 
 ```sh
-bun run test -- os/is-elevated
-bun run test:node -- os/is-elevated
-bun run test:deno -- os/is-elevated
+vjs test:bun -- os/is-elevated
+vjs test:node -- os/is-elevated
+vjs test:deno -- os/is-elevated
 ```
 
 Only run tests which are safe on the current host. In particular, tests involving real credential stores or registry writes must not run as part of a portable check.
 
-`bun run test:vaeljs` runs the same generated suites under VaelJS alpha.16 with
-Node compatibility and Node globals enabled; `test:vaeljs-native` disables both.
+`vjs test:vaeljs` runs the same generated suites under VaelJS alpha.16 with
+Node compatibility and Node globals enabled; `vjs test:vaeljs-native` disables both.
 The `vaeljs-lite` and `vaeljs-lite-native` lanes run the Lite executable with
 matching profiles. The launcher rewrites workspace imports to local relative paths before execution.
 These runs exercise actual host runtime behavior, not a mock. A test skipped by
@@ -55,7 +66,7 @@ runtime is a lane failure, not a pass. Native mode does not promise Node APIs:
 the OS adapters' unsupported-platform behavior is tested where their own tests
 cover it. No credential-store or registry mutation tests should be enabled.
 
-`bun run test:matrix` attempts the legacy Bun, async, Node, Deno, Ende, workerd,
+`vjs test:matrix` attempts the legacy Bun, async, Node, Deno, Ende, workerd,
 QuickJS-ng, txiki.js, ClearScript, JerryScript and browser lanes, followed by
 both VaelJS configurations. Each lane has its own launcher timeout; unavailable
 tools remain failures and the matrix exits non-zero rather than treating them
@@ -66,7 +77,7 @@ The recorded historical full-runtime baseline covers every production package an
 subsets, for example:
 
 ```sh
-TEST_LANES=vaeljs,vaeljs-native TEST_PACKAGES=is-elevated bun run test:matrix
+TEST_LANES=vaeljs,vaeljs-native TEST_PACKAGES=is-elevated vjs test:matrix
 ```
 
 `TEST_TIMEOUT_MS` controls each package/lane child command (default 60000 ms).
@@ -143,10 +154,28 @@ capability/platform skips. In each `win-registry` profile, the independent
 TextDecoder fixture including “high surrogate plus odd byte” passed (44 passed,
 0 failed, 4 skipped). No registry or credential-store operations were enabled.
 The scoped command is
-`TEST_LANES=vaeljs,vaeljs-native,vaeljs-lite,vaeljs-lite-native bun run test:matrix`.
+`TEST_LANES=vaeljs,vaeljs-native,vaeljs-lite,vaeljs-lite-native vjs test:matrix`.
 Alpha.15 historical and alpha.16 current reports are preserved respectively in
 `.build/vael-alpha15.json` and `.build/vael-alpha16.json` (ignored local build
 artifacts).
+
+## Benchmarks
+
+`vjs bench:fast` (or `vjs bench` for the full tier) measures hot micro-benchmarks
+and fresh-process cold-import latency across `vjs`, `vjs-lite`, `bun`, `node`,
+and `deno`, writing `.build/bench.json` and the committed
+[`docs/benchmarks.md`](./docs/benchmarks.md). Cold-import medians are flat
+across packages, which is the observed zero-top-level-await contract. No case
+touches a live keychain, credential store, or registry.
+
+## Documentation
+
+- [`CHANGELOG.md`](./CHANGELOG.md) — release history and the pre-1.0
+  breaking-change/migration guide.
+- [`RELEASE.md`](./RELEASE.md) — version rule, pre-tag gate, OIDC publishing,
+  and partial-release retries.
+- [`docs/benchmarks.md`](./docs/benchmarks.md) — measured runtime baseline.
+- [`docs/runtime-support.md`](./docs/runtime-support.md) — runtime compatibility.
 
 ## Provenance
 

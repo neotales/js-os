@@ -14,7 +14,10 @@ name: release
 # `preflight` jobs get no environment and cannot mint an OIDC token.
 #
 # On `workflow_dispatch` this workflow is a dry run: tests and preflight run,
-# the publish job is gated off by its `if:`.
+# the publish job is gated off by its `if:`. The preflight step passes
+# `--allow-missing-tag`, so a branch ref (e.g. `dev`) validates alignment
+# against the lockstep manifest version; a bare SemVer ref still gets strict
+# annotated-tag/SHA verification, and `--publish` always requires a real tag.
 
 on:
   push:
@@ -172,7 +175,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          vjs eng/release-preflight.vts --preflight --plan-out .build/release-plan.json
+          vjs eng/release-preflight.vts --preflight --allow-missing-tag --plan-out .build/release-plan.json
           echo "plan_json=$(cat .build/release-plan.json)" >> "$GITHUB_OUTPUT"
 
       - name: Generate release notes

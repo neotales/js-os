@@ -3,6 +3,12 @@
 // alignment, deno dry-run, pnpm pack, registry classification, plan out),
 // --publish (topo-ordered JSR + npm publishing, tag-gated, OIDC only).
 // `--skip-registry` makes --preflight fully offline for local dry runs.
+// `--allow-missing-tag` (preflight only) permits a pre-tag/branch dry run: a
+// missing or non-tag GITHUB_REF_NAME (e.g. `dev` on workflow_dispatch) is
+// treated as "no tag" and alignment is validated against the lockstep
+// manifest version instead. An explicit --tag/RELEASE_TAG, or a bare SemVer
+// GITHUB_REF_NAME, is still strictly verified, and --publish always requires
+// a real annotated tag pointing at HEAD/GITHUB_SHA.
 // Env fallbacks: RELEASE_TAG/GITHUB_REF_NAME (tag), GITHUB_SHA,
 // RELEASE_PREFLIGHT_MODE (check-ref|preflight|publish) when CLI args are
 // not forwarded by the runtime profile in use.
@@ -59,6 +65,10 @@ export interface ReleasePlan {
 export interface PreflightOptions {
   mode: "none" | "check-ref" | "preflight" | "publish";
   tag?: string;
+  /** True when the tag came from an explicit --tag/RELEASE_TAG, never GITHUB_REF_NAME. */
+  tagExplicit: boolean;
+  /** Preflight only: a missing/non-tag ref may fall back to the manifest version. */
+  allowMissingTag: boolean;
   skipRegistry: boolean;
   skipPack: boolean;
   planOut: string;
@@ -152,7 +162,10 @@ export function classifyJsrMeta(status: number, bodyText: string, version: strin
   try { body = JSON.parse(bodyText) as typeof body; } catch {
     throw new Error("JSR meta query failed closed (malformed 200 body)");
   }
-  if (body.scope !== "@neotales" || typeof body.name !== "string" || body.versions === undefined) {
+  // JSR meta.json reports the scope without the "@" prefix ("neotales"). Accept
+  // the prefixed spelling too so older/proxied responses still validate.
+  if ((body.scope !== "neotales" && body.scope !== "@neotales") ||
+      typeof body.name !== "string" || body.versions === undefined) {
     throw new Error("JSR meta query failed closed (unexpected 200 body shape)");
   }
   const versions = Array.isArray(body.versions)
@@ -218,22 +231,50 @@ export function buildPlan(
   };
 }
 
-export function verifyPlanMatches(plan: ReleasePlan, expected: ReleasePlan): string[] {
-  const problems: string[] = [];
-  if (plan.tag !== expected.tag || plan.version !== expected.version) {
-    problems.push(`plan tag/version ${expected.tag}/${expected.version} != fresh ${plan.tag}/${plan.version}`);
+const SKIP_ACTIONS = new Set(["verified-skip", "skip-existing"]);
+
+/**
+ * TOCTOU guard for `--publish --expect-plan`: the freshly recomputed plan must
+ * match the preflight plan on tag, version, order, and per-package
+ * name/version/dirs/sha512 integrity. The only tolerated drift is a registry
+ * action moving `publish -> verified-skip|skip-existing` (the version appeared
+ * between preflight and publish, so publishing must skip it rather than
+ * republish). Every other change — including skip -> publish (a version
+ * disappeared) or any integrity/name/dir change — fails closed. Exported for
+ * unit tests.
+ */
+export function comparePlan(expected: ReleasePlan, actual: ReleasePlan): void {
+  if (expected.tag !== actual.tag) {
+    throw new Error(`--expect-plan tag ${expected.tag} != ${actual.tag}`);
   }
-  const fresh = new Map(plan.packages.map((p) => [p.short, p]));
-  const planned = new Map(expected.packages.map((p) => [p.short, p]));
-  for (const short of new Set([...fresh.keys(), ...planned.keys()])) {
-    const a = fresh.get(short);
-    const b = planned.get(short);
-    if (!a || !b) { problems.push(`${short}: package set mismatch`); continue; }
-    if (a.version !== b.version || a.jsrDir !== b.jsrDir || a.npmDir !== b.npmDir) {
-      problems.push(`${short}: plan does not match fresh checkout (version/dirs)`);
+  if (expected.version !== actual.version) {
+    throw new Error(`--expect-plan version ${expected.version} != ${actual.version}`);
+  }
+  if (JSON.stringify(expected.order) !== JSON.stringify(actual.order)) {
+    throw new Error(
+      `--expect-plan order differs: plan ${expected.order.join(",")} != actual ${actual.order.join(",")}`,
+    );
+  }
+  const identity = (p: PlanPackage) =>
+    `${p.short}|${p.name}@${p.version}|jsr=${p.jsrDir}|npm=${p.npmDir}|integrity=${p.integrity ?? "<none>"}`;
+  const planned = expected.packages.map(identity).sort();
+  const fresh = actual.packages.map(identity).sort();
+  if (JSON.stringify(planned) !== JSON.stringify(fresh)) {
+    throw new Error(
+      `--expect-plan package identity differs from checkout:\nplan: ${planned.join(", ")}\nactual: ${fresh.join(", ")}`,
+    );
+  }
+  const actualByShort = new Map(actual.packages.map((p) => [p.short, p]));
+  for (const exp of expected.packages) {
+    const act = actualByShort.get(exp.short) as PlanPackage;
+    for (const field of ["jsrAction", "npmAction"] as const) {
+      if (exp[field] === act[field]) continue;
+      if (exp[field] === "publish" && SKIP_ACTIONS.has(act[field])) continue;
+      throw new Error(
+        `--expect-plan ${exp.short}.${field} drifted: plan ${exp[field]} != actual ${act[field]} (only publish -> verified-skip/skip-existing is allowed)`,
+      );
     }
   }
-  return problems;
 }
 
 export function findExportViolations(
@@ -278,7 +319,9 @@ export function parseArgs(argv: string[], envGet: (key: string) => string | unde
     return i >= 0 ? argv[i + 1] : undefined;
   };
   const envMode = envGet("RELEASE_PREFLIGHT_MODE");
-  const envTag = envGet("RELEASE_TAG") ?? envGet("GITHUB_REF_NAME");
+  const tagFlag = valueOf("--tag");
+  const releaseTag = envGet("RELEASE_TAG");
+  const envTag = releaseTag ?? envGet("GITHUB_REF_NAME");
   const mode = argv.includes("--publish") ? "publish" as const
     : argv.includes("--preflight") ? "preflight" as const
     : argv.includes("--check-ref") ? "check-ref" as const
@@ -286,7 +329,12 @@ export function parseArgs(argv: string[], envGet: (key: string) => string | unde
     : "none" as const;
   return {
     mode,
-    tag: valueOf("--tag") ?? envTag,
+    tag: tagFlag ?? envTag,
+    // Only an explicit --tag/RELEASE_TAG is strict. GITHUB_REF_NAME may be a
+    // branch name on workflow_dispatch and is downgraded by --allow-missing-tag.
+    tagExplicit: tagFlag !== undefined || releaseTag !== undefined,
+    allowMissingTag: argv.includes("--allow-missing-tag") ||
+      envGet("RELEASE_ALLOW_MISSING_TAG") === "1",
     skipRegistry: argv.includes("--skip-registry") || envGet("RELEASE_SKIP_REGISTRY") === "1",
     skipPack: argv.includes("--skip-pack") || envGet("RELEASE_SKIP_PACK") === "1",
     planOut: valueOf("--plan-out") ?? ".build/release-plan.json",
@@ -461,7 +509,7 @@ async function packPackage(root: string, pkg: PackageRecord, destDir: string): P
   return `sha512-${b64}`;
 }
 
-async function checkRef(root: string, tag: string): Promise<ParsedTag> {
+async function checkRef(root: string, tag: string, strictHead: boolean): Promise<ParsedTag> {
   const parsed = parseBareSemverTag(tag);
   if (!parsed) {
     throw new Error(`tag '${tag}' is not a bare SemVer tag (expected ^vX.Y.Z[-(alpha|beta|rc).N]; CalVer/area tags are rejected)`);
@@ -474,15 +522,22 @@ async function checkRef(root: string, tag: string): Promise<ParsedTag> {
   if (!type.success || type.text.split("\n")[0]?.trim() !== "tag") {
     throw new Error(`refs/tags/${tag} is not an annotated tag (git cat-file -t != 'tag')`);
   }
+  const tagged = await runCmd("git", ["rev-parse", `refs/tags/${tag}^{commit}`], root, 30_000);
+  if (!tagged.success) throw new Error(`cannot resolve refs/tags/${tag}^{commit}`);
+  const tagCommit = tagged.text.split("\n")[0]?.trim();
   const sha = get("GITHUB_SHA");
   if (sha) {
     const head = await runCmd("git", ["rev-parse", "HEAD"], root, 30_000);
     if (!head.success || head.text.split("\n")[0]?.trim() !== sha) {
       throw new Error(`HEAD does not match GITHUB_SHA ${sha}`);
     }
-    const tagged = await runCmd("git", ["rev-parse", `refs/tags/${tag}^{commit}`], root, 30_000);
-    if (!tagged.success || tagged.text.split("\n")[0]?.trim() !== sha) {
+    if (tagCommit !== sha) {
       throw new Error(`refs/tags/${tag}^{commit} does not match GITHUB_SHA ${sha}`);
+    }
+  } else if (strictHead) {
+    const head = await runCmd("git", ["rev-parse", "HEAD"], root, 30_000);
+    if (!head.success || head.text.split("\n")[0]?.trim() !== tagCommit) {
+      throw new Error(`refs/tags/${tag}^{commit} ${tagCommit} does not point at HEAD`);
     }
   }
   return parsed;
@@ -551,16 +606,34 @@ async function buildFreshPlan(
 async function main(): Promise<void> {
   const opts = parseArgs(cliArgs(), (k) => get(k));
   if (opts.mode === "none") {
-    throw new Error("usage: release-preflight.vts --check-ref|--preflight [--skip-registry] [--skip-pack] [--plan-out <path>] | --publish [--expect-plan <path>] [--tag <vX.Y.Z>]");
+    throw new Error("usage: release-preflight.vts --check-ref|--preflight [--allow-missing-tag] [--skip-registry] [--skip-pack] [--plan-out <path>] | --publish [--expect-plan <path>] [--tag <vX.Y.Z>]");
   }
   const root = resolve(join(import.meta.dirname, ".."));
-  const tag = opts.tag;
   if (opts.mode === "check-ref") {
-    if (!tag) throw new Error("--check-ref requires a tag (RELEASE_TAG, GITHUB_REF_NAME, or --tag)");
-    const parsed = await checkRef(root, tag);
+    if (!opts.tag) throw new Error("--check-ref requires a tag (RELEASE_TAG, GITHUB_REF_NAME, or --tag)");
+    const parsed = await checkRef(root, opts.tag, true);
     console.log(`ref OK: ${parsed.tag} -> version ${parsed.version} (dist-tag ${parsed.distTag})`);
     return;
   }
+
+  // --allow-missing-tag is a preflight-only affordance. An explicit
+  // --tag/RELEASE_TAG is always strict; only a non-tag GITHUB_REF_NAME (e.g.
+  // `dev` on workflow_dispatch) may be downgraded to "no tag", in which case
+  // alignment is validated against the lockstep manifest version.
+  const allowMissingTag = opts.allowMissingTag && opts.mode !== "publish";
+  let tag = opts.tag;
+  if (tag !== undefined && !parseBareSemverTag(tag)) {
+    if (allowMissingTag && !opts.tagExplicit) tag = undefined;
+    else {
+      throw new Error(`tag '${tag}' is not a bare SemVer tag (expected ^vX.Y.Z[-(alpha|beta|rc).N]; CalVer/area tags are rejected)`);
+    }
+  }
+  if (opts.mode === "preflight" && tag === undefined && !allowMissingTag && !opts.skipRegistry) {
+    throw new Error(
+      "--preflight requires a tag, --allow-missing-tag for a pre-tag/branch dry-run against the manifest version, or --skip-registry for an offline local dry-run",
+    );
+  }
+
   const { packages, failures } = discoverPackages(root);
   alignPackages(root, packages, tag, failures);
   if (failures.length) throw new Error(failures.join("\n"));
@@ -573,6 +646,10 @@ async function main(): Promise<void> {
   }
 
   if (opts.mode === "preflight") {
+    // A present tag is strictly verified: annotated tag, and HEAD/GITHUB_SHA
+    // when the SHA is known. A --allow-missing-tag dry run skips this because
+    // the tag (and possibly the commit) does not exist yet.
+    if (tag !== undefined) await checkRef(root, tag, false);
     for (const pkg of packages) {
       const dry = await runCmd("deno", ["publish", "--dry-run"], join(root, pkg.jsrDir), 300_000);
       if (!dry.success) throw new Error(`${pkg.short}: deno publish --dry-run failed\n${dry.text}`);
@@ -590,7 +667,7 @@ async function main(): Promise<void> {
     const outPath = resolve(join(root, opts.planOut));
     ensureDirSync(join(outPath, ".."));
     writeTextFileSync(outPath, `${JSON.stringify(plan)}\n`);
-    console.log(`preflight OK: ${plan.version} (${plan.packages.length} packages, skip-registry=${opts.skipRegistry})`);
+    console.log(`preflight OK: ${plan.version} (${plan.packages.length} packages, tag=${tag ?? "none"}, skip-registry=${opts.skipRegistry})`);
     for (const pkg of plan.packages) {
       console.log(`${pkg.short}: jsr=${pkg.jsrAction} npm=${pkg.npmAction}${pkg.integrity ? ` integrity=${pkg.integrity}` : ""}`);
     }
@@ -604,13 +681,15 @@ async function main(): Promise<void> {
   if (ref && !ref.startsWith("refs/tags/v")) {
     throw new Error(`--publish requires a tag ref, got GITHUB_REF=${ref}`);
   }
-  await checkRef(root, tag);
+  await checkRef(root, tag, true);
   const plan = await buildFreshPlan(root, packages, tag, opts, failures);
   if (failures.length) throw new Error(failures.join("\n"));
   if (opts.expectPlan) {
     const expected = JSON.parse(readTextFileSync(resolve(join(root, opts.expectPlan)))) as ReleasePlan;
-    const problems = verifyPlanMatches(plan, expected);
-    if (problems.length) throw new Error(`--expect-plan mismatch:\n${problems.join("\n")}`);
+    // Fail closed on any drift beyond publish -> skip, then act on the
+    // *recomputed* plan so a package that appeared between preflight and
+    // publish is skipped, never republished.
+    comparePlan(expected, plan);
   }
   const byShort = new Map(packages.map((p) => [p.short, p]));
   const planByShort = new Map(plan.packages.map((p) => [p.short, p]));
