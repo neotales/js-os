@@ -14,7 +14,7 @@ import { RegistryError } from "./registry_error.ts";
 import { backend as bunBackend, open as bunOpen } from "./bun_ffi.ts";
 import { backend as denoBackend, open as denoOpen } from "./ffi_deno.ts";
 import { backend as nodeBackend, open as nodeOpen } from "./ffi_node.ts";
-import { bindRegistryDriverProvider, type RegistryDriverProvider } from "./registry_core.ts";
+import { createRegistryApi, type RegistryCoreApi, type RegistryDriverProvider } from "./registry_core.ts";
 import { createVaelRegistryDriver, hasVaelAccessor, isVaelRegistryAvailable } from "./vael_driver.ts";
 
 export { RegistryError } from "./registry_error.ts";
@@ -94,34 +94,30 @@ const provider: RegistryDriverProvider = {
   },
 };
 
-bindRegistryDriverProvider(provider);
+const api: RegistryCoreApi = createRegistryApi(provider);
 
-export {
-  createKey,
-  createKeySync,
-  deleteKey,
-  deleteKeySync,
-  deleteTree,
-  deleteTreeSync,
-  deleteValue,
-  deleteValueSync,
-  getValue,
-  getValueSync,
-  isAvailable,
-  isRegistryAvailable,
-  listKeys,
-  listKeysSync,
-  listValues,
-  listValuesSync,
-  openKey,
-  openKeySync,
-  Registry,
-  RegistryKey,
-  setValue,
-  setValueSync,
-  statKey,
-  statKeySync,
-  type CreateKeyResult,
-  type OpenKeyOptions,
-  type RegistryOptions,
-} from "./registry_core.ts";
+export const createKey: typeof api.createKey = api.createKey;
+export const createKeySync: typeof api.createKeySync = api.createKeySync;
+export const deleteKey: typeof api.deleteKey = api.deleteKey;
+export const deleteKeySync: typeof api.deleteKeySync = api.deleteKeySync;
+export const deleteTree: typeof api.deleteTree = api.deleteTree;
+export const deleteTreeSync: typeof api.deleteTreeSync = api.deleteTreeSync;
+export const deleteValue: typeof api.deleteValue = api.deleteValue;
+export const deleteValueSync: typeof api.deleteValueSync = api.deleteValueSync;
+export const getValue: typeof api.getValue = api.getValue;
+export const getValueSync: typeof api.getValueSync = api.getValueSync;
+export const isAvailable: typeof api.isAvailable = api.isAvailable;
+export const isRegistryAvailable: typeof api.isRegistryAvailable = api.isRegistryAvailable;
+export const listKeys: typeof api.listKeys = api.listKeys;
+export const listKeysSync: typeof api.listKeysSync = api.listKeysSync;
+export const listValues: typeof api.listValues = api.listValues;
+export const listValuesSync: typeof api.listValuesSync = api.listValuesSync;
+export const openKey: typeof api.openKey = api.openKey;
+export const openKeySync: typeof api.openKeySync = api.openKeySync;
+export const Registry: typeof api.Registry = api.Registry;
+export const RegistryKey: typeof api.RegistryKey = api.RegistryKey;
+export const setValue: typeof api.setValue = api.setValue;
+export const setValueSync: typeof api.setValueSync = api.setValueSync;
+export const statKey: typeof api.statKey = api.statKey;
+export const statKeySync: typeof api.statKeySync = api.statKeySync;
+export type { CreateKeyResult, OpenKeyOptions, RegistryOptions } from "./registry_core.ts";

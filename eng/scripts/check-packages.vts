@@ -75,10 +75,13 @@ console.log(
 );
 
 /**
- * Verifies the npm conditional `exports["."]` written by the transpile
- * step: exact condition key order (`vael`/`bun`/`deno` before `node`,
- * `import`/`default` last), `"types"` first in every nested condition,
- * and every referenced `./esm/*.js` / `./types/*.d.ts` file present.
+ * Verifies the npm conditional `exports` written by the transpile step:
+ * exact condition key order for `"."` (`vael`/`bun`/`deno` before `node`,
+ * `import`/`default` last), `"types"` first (before `"default"`/`"import"`)
+ * in every nested condition of `"."` and of every explicit subpath
+ * (`./vael`, `./bun`, `./deno`, `./node`, `./txiki`, `./registry`,
+ * `./types`), and every referenced `./esm/*.js` / `./types/*.d.ts` file
+ * present on disk.
  */
 function verifyConditionalExports(
   twin: Record<string, unknown>,
@@ -126,6 +129,58 @@ function verifyConditionalExports(
         failures.push(`${name} npm twin: exports["."]["${condition}"].${kind} target ${rel} does not exist`);
       }
     }
+  }
+  // Explicit subpath exports (`./vael`, `./bun`, `./deno`, `./node`,
+  // `./txiki`, `./registry`, `./types`, ...): recursively validate every
+  // nested condition so `"types"` precedes `"default"`/`"import"` and every
+  // referenced `.js`/`.d.ts` target exists on disk.
+  const exportsRecord = exportsField as Record<string, unknown>;
+  for (const subpath of Object.keys(exportsRecord)) {
+    if (subpath !== ".") {
+      verifySubpathTarget(exportsRecord[subpath], `${name} npm twin: exports["${subpath}"]`, twinDir);
+    }
+  }
+}
+
+function verifySubpathTarget(node: unknown, label: string, twinDir: string): void {
+  if (typeof node === "string") {
+    if (!node.startsWith("./")) {
+      failures.push(`${label} must be a "./..." path`);
+      return;
+    }
+    try {
+      statSync(join(twinDir, node.slice(2)));
+    } catch {
+      failures.push(`${label} target ${node} does not exist`);
+    }
+    return;
+  }
+  if (typeof node !== "object" || node === null) {
+    failures.push(`${label} must be a path string or nested condition object`);
+    return;
+  }
+  const record = node as Record<string, unknown>;
+  const keys = Object.keys(record);
+  const isLeafCondition = keys.includes("types") || keys.includes("default") || keys.includes("import");
+  if (isLeafCondition && keys.some((key) => typeof record[key] === "string")) {
+    const typesIndex = keys.indexOf("types");
+    if (typesIndex !== -1) {
+      for (const later of ["default", "import"] as const) {
+        const laterIndex = keys.indexOf(later);
+        if (laterIndex !== -1 && typesIndex > laterIndex) {
+          failures.push(`${label} must list "types" before "${later}", got ${keys.join(", ")}`);
+        }
+      }
+    } else if (keys.includes("default") || keys.includes("import")) {
+      failures.push(`${label} must list "types" before "default"/"import", got ${keys.join(", ")}`);
+    }
+    for (const kind of keys) {
+      verifySubpathTarget(record[kind], `${label}.${kind}`, twinDir);
+    }
+    return;
+  }
+  for (const key of keys) {
+    verifySubpathTarget(record[key], `${label}.${key}`, twinDir);
   }
 }
 

@@ -3,7 +3,7 @@
  *
  * @module
  */
-import type { Key, KeyInfo, NamedRegValue, RegistryBackend, RegValue, RootKeyName } from "./types.js";
+import type { Key, KeyInfo, KeyStat, NamedRegValue, RegistryBackend, RegValue, RootKeyName } from "./types.js";
 export { RegistryError } from "./registry_error.js";
 export declare function rootNameForHkey(hkey: bigint): RootKeyName;
 export declare function regValueToRaw(value: RegValue): {
@@ -16,8 +16,9 @@ export declare function wrapDriver(driver: RegistryBackend): RegistryBackend;
 /**
  * Lazy driver provider for the pure registry core.
  *
- * Each runtime subpath (and the universal `registry.ts`) binds exactly one
- * provider; the driver is resolved on first use and cached (bind-once).
+ * Each runtime subpath binds exactly one provider via `createRegistryApi`;
+ * the driver is resolved on first use and cached per API instance
+ * (bind-once, zero module-global driver state).
  */
 export interface RegistryDriverProvider {
     /** Reports whether a driver can be used on this host. */
@@ -27,59 +28,23 @@ export interface RegistryDriverProvider {
     /** Resolves the driver, loading async-only backends when needed. */
     getDriverAsync(): Promise<RegistryBackend>;
 }
-/** Binds the driver provider once (first binding wins). @internal */
-export declare function bindRegistryDriverProvider(provider: RegistryDriverProvider): void;
-/** Public registry API returned by {@linkcode createRegistryApi}. */
-export interface RegistryCoreApi {
-    createKey: typeof createKey;
-    createKeySync: typeof createKeySync;
-    deleteKey: typeof deleteKey;
-    deleteKeySync: typeof deleteKeySync;
-    deleteTree: typeof deleteTree;
-    deleteTreeSync: typeof deleteTreeSync;
-    deleteValue: typeof deleteValue;
-    deleteValueSync: typeof deleteValueSync;
-    getValue: typeof getValue;
-    getValueSync: typeof getValueSync;
-    isAvailable: typeof isAvailable;
-    isRegistryAvailable: typeof isRegistryAvailable;
-    listKeys: typeof listKeys;
-    listKeysSync: typeof listKeysSync;
-    listValues: typeof listValues;
-    listValuesSync: typeof listValuesSync;
-    openKey: typeof openKey;
-    openKeySync: typeof openKeySync;
-    Registry: typeof Registry;
-    RegistryKey: typeof RegistryKey;
-    setValue: typeof setValue;
-    setValueSync: typeof setValueSync;
-    statKey: typeof statKey;
-    statKeySync: typeof statKeySync;
-}
 /**
- * Creates the registry API bound to a lazy driver provider.
+ * Per-instance driver context carried by keys created through one
+ * `createRegistryApi` instance. Directly constructed `RegistryKey`s have
+ * no context and stay unsupported (the pre-existing behaviour).
  *
  * @internal
  */
-export declare function createRegistryApi(provider: RegistryDriverProvider): RegistryCoreApi;
-/**
- * Returns whether a Windows Registry backend is available in the current
- * runtime.
- *
- * @returns `true` when registry operations are supported on the current runtime.
- *
- * @example Usage
- * ```ts
- * import { isRegistryAvailable } from "@neotales/win-registry";
- *
- * if (isRegistryAvailable()) {
- *   console.log("Registry operations are supported.");
- * }
- * ```
- */
-export declare function isRegistryAvailable(): boolean;
-/** Alias of {@linkcode isRegistryAvailable} matching `vael:win32/registry`. */
-export declare function isAvailable(): boolean;
+export interface RegistryKeyDriverContext {
+    /** Returns the owning API instance's driver, resolving it on first use. */
+    drv(): RegistryBackend;
+    /** Whether the owning API instance has resolved a supported driver. */
+    isSupported(): boolean;
+    /** Whether the owning API instance's driver is still the unsupported stub. */
+    isUnsupportedDriver(): boolean;
+    /** Creates a key bound to the same per-instance driver context. */
+    makeKey(handle: bigint, path: string, created?: boolean): RegistryKey;
+}
 /**
  * A handle to an opened or created Windows Registry key with convenience
  * helpers for reading and writing values.
@@ -535,128 +500,6 @@ export declare class RegistryKey implements Key {
     /** Unsigned alias of {@linkcode setInt64}. */
     setUint64(name: string, value: bigint): void;
 }
-/**
- * Opens an existing registry key.
- *
- * @param path Registry path to open.
- * @param access Requested access rights. Defaults to `Rights.READ`.
- * @returns The opened registry key.
- *
- * @example Usage
- * ```ts
- * import { Registry } from "@neotales/win-registry";
- *
- * using key = Registry.openKey("HKCU\\Software\\MyApp");
- * console.log(key.getString("Theme"));
- * ```
- */
-declare function openRegistryKey(path: string, access?: number): Key;
-/**
- * Opens a child key relative to an existing key.
- *
- * @param key Parent key.
- * @param path Relative child path.
- * @param access Requested access rights. Defaults to `Rights.READ`.
- * @returns The opened registry key.
- *
- * @example Usage
- * ```ts
- * import { Registry } from "@neotales/win-registry";
- *
- * using software = Registry.openKey("HKCU\\Software");
- * using myApp = Registry.openKey(software, "MyApp");
- * ```
- */
-declare function openRegistryKey(key: Key, path: string, access?: number): Key;
-/**
- * Creates a registry key if needed and opens it.
- *
- * @param path Registry path to create.
- * @param access Requested access rights. Defaults to `Rights.ALL_ACCESS`.
- * @returns The created or opened registry key.
- *
- * @example Usage
- * ```ts
- * import { Registry } from "@neotales/win-registry";
- *
- * using key = Registry.createKey("HKCU\\Software\\MyApp");
- * key.setString("Theme", "dark");
- * ```
- */
-declare function createRegistryKey(path: string, access?: number): Key;
-/**
- * Creates a child registry key relative to an existing key.
- *
- * @param key Parent key.
- * @param path Relative child path.
- * @param access Requested access rights. Defaults to `Rights.ALL_ACCESS`.
- * @returns The created or opened registry key.
- *
- * @example Usage
- * ```ts
- * import { Registry } from "@neotales/win-registry";
- *
- * using software = Registry.openKey("HKCU\\Software", Rights.ALL_ACCESS);
- * using myApp = Registry.createKey(software, "MyApp");
- * console.log(myApp.created);
- * ```
- */
-declare function createRegistryKey(key: Key, path: string, access?: number): Key;
-/**
- * Deletes a registry key.
- *
- * @param path Registry path to delete.
- *
- * @example Usage
- * ```ts
- * import { Registry } from "@neotales/win-registry";
- *
- * Registry.deleteKey("HKCU\\Software\\MyApp");
- * ```
- */
-declare function deleteRegistryKey(path: string): void;
-/**
- * Deletes a child key relative to an existing key.
- *
- * @param key Parent key.
- * @param path Relative child path.
- *
- * @example Usage
- * ```ts
- * import { Registry } from "@neotales/win-registry";
- *
- * using software = Registry.openKey("HKCU\\Software");
- * Registry.deleteKey(software, "MyApp");
- * ```
- */
-declare function deleteRegistryKey(key: Key, path: string): void;
-type RegistryApi = {
-    readonly HKCR: Key;
-    readonly HKCU: Key;
-    readonly HKLM: Key;
-    readonly HKU: Key;
-    readonly HKPD: Key;
-    readonly HKCC: Key;
-    openKey: typeof openRegistryKey;
-    createKey: typeof createRegistryKey;
-    deleteKey: typeof deleteRegistryKey;
-};
-/**
- * Windows Registry API facade.
- *
- * Exposes the predefined root keys (`HKCR`, `HKCU`, `HKLM`, `HKU`, `HKPD`,
- * `HKCC`) plus the `openKey`, `createKey`, and `deleteKey` operations. Root key
- * properties return fresh handles each time and never need closing.
- *
- * @example Usage
- * ```ts
- * import { Registry } from "@neotales/win-registry";
- *
- * using key = Registry.openKey("HKCU\\Software");
- * console.log(key.getSubKeyNames());
- * ```
- */
-export declare const Registry: RegistryApi;
 /** Options accepted by the top-level `vael:win32/registry`-style helpers. */
 export interface RegistryOptions {
     /** WOW64 registry view selector. */
@@ -667,48 +510,69 @@ export interface OpenKeyOptions extends RegistryOptions {
     /** Access rights preset or numeric mask. Defaults to read access. */
     rights?: "read" | "write" | "all-access" | number;
 }
-/** Synchronously reads a typed registry value, or `null` when key or value is absent. */
-export declare function getValueSync(root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions): RegValue | null;
-/** Asynchronously reads a typed registry value, or `null` when absent. */
-export declare function getValue(root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions): Promise<RegValue | null>;
-/** Synchronously creates/opens `subkey` and writes a typed registry value. */
-export declare function setValueSync(root: RootKeyName, subkey: string, name: string | null | undefined, value: RegValue, options?: RegistryOptions): void;
-/** Asynchronously creates/opens `subkey` and writes a typed value. */
-export declare function setValue(root: RootKeyName, subkey: string, name: string | null | undefined, value: RegValue, options?: RegistryOptions): Promise<void>;
-/** Synchronously deletes a named value. Returns `false` only when absent. */
-export declare function deleteValueSync(root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions): boolean;
-/** Asynchronously deletes a named value. */
-export declare function deleteValue(root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions): Promise<boolean>;
-/** Synchronously deletes an empty registry subkey. */
-export declare function deleteKeySync(root: RootKeyName, subkey: string, options?: RegistryOptions): boolean;
-/** Asynchronously deletes an empty registry subkey. */
-export declare function deleteKey(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<boolean>;
-/** Synchronously deletes a registry subkey and all descendants recursively. */
-export declare function deleteTreeSync(root: RootKeyName, subkey: string, options?: RegistryOptions): boolean;
-/** Asynchronously deletes a registry subkey tree recursively. */
-export declare function deleteTree(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<boolean>;
-/** Synchronously lists immediate subkey names under `subkey`. */
-export declare function listKeysSync(root: RootKeyName, subkey: string, options?: RegistryOptions): string[];
-/** Asynchronously lists immediate subkey names. */
-export declare function listKeys(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<string[]>;
-/** Synchronously enumerates all values attached to `subkey`. */
-export declare function listValuesSync(root: RootKeyName, subkey: string, options?: RegistryOptions): NamedRegValue[];
-/** Asynchronously enumerates all values attached to `subkey`. */
-export declare function listValues(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<NamedRegValue[]>;
-/** Synchronously queries subkey/value counts and metadata for `subkey`. */
-export declare function statKeySync(root: RootKeyName, subkey: string, options?: RegistryOptions): import("./types.js").KeyStat;
-/** Asynchronously queries key statistics. */
-export declare function statKey(root: RootKeyName, subkey: string, options?: RegistryOptions): Promise<import("./types.js").KeyStat>;
-/** Synchronously opens an existing registry key (`RegistryKey`). */
-export declare function openKeySync(root: RootKeyName, subkey: string, options?: OpenKeyOptions): RegistryKey;
-/** Asynchronously opens an existing registry key. */
-export declare function openKey(root: RootKeyName, subkey: string, options?: OpenKeyOptions): Promise<RegistryKey>;
 /** Result of `createKey` / `createKeySync`. */
 export interface CreateKeyResult {
     key: RegistryKey;
     created: boolean;
 }
-/** Synchronously creates or opens a registry key. */
-export declare function createKeySync(root: RootKeyName, subkey: string, options?: OpenKeyOptions): CreateKeyResult;
-/** Asynchronously creates or opens a registry key. */
-export declare function createKey(root: RootKeyName, subkey: string, options?: OpenKeyOptions): Promise<CreateKeyResult>;
+type RegistryApi = {
+    readonly HKCR: Key;
+    readonly HKCU: Key;
+    readonly HKLM: Key;
+    readonly HKU: Key;
+    readonly HKPD: Key;
+    readonly HKCC: Key;
+    openKey: {
+        (path: string, access?: number): Key;
+        (key: Key, path: string, access?: number): Key;
+    };
+    createKey: {
+        (path: string, access?: number): Key;
+        (key: Key, path: string, access?: number): Key;
+    };
+    deleteKey: {
+        (path: string): void;
+        (key: Key, path: string): void;
+    };
+};
+/** Public registry API returned by {@linkcode createRegistryApi}. */
+export interface RegistryCoreApi {
+    createKey: (root: RootKeyName, subkey: string, options?: OpenKeyOptions) => Promise<CreateKeyResult>;
+    createKeySync: (root: RootKeyName, subkey: string, options?: OpenKeyOptions) => CreateKeyResult;
+    deleteKey: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<boolean>;
+    deleteKeySync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => boolean;
+    deleteTree: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<boolean>;
+    deleteTreeSync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => boolean;
+    deleteValue: (root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions) => Promise<boolean>;
+    deleteValueSync: (root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions) => boolean;
+    getValue: (root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions) => Promise<RegValue | null>;
+    getValueSync: (root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions) => RegValue | null;
+    isAvailable: () => boolean;
+    isRegistryAvailable: () => boolean;
+    listKeys: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<string[]>;
+    listKeysSync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => string[];
+    listValues: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<NamedRegValue[]>;
+    listValuesSync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => NamedRegValue[];
+    openKey: (root: RootKeyName, subkey: string, options?: OpenKeyOptions) => Promise<RegistryKey>;
+    openKeySync: (root: RootKeyName, subkey: string, options?: OpenKeyOptions) => RegistryKey;
+    Registry: RegistryApi;
+    RegistryKey: typeof RegistryKey;
+    setValue: (root: RootKeyName, subkey: string, name: string | null | undefined, value: RegValue, options?: RegistryOptions) => Promise<void>;
+    setValueSync: (root: RootKeyName, subkey: string, name: string | null | undefined, value: RegValue, options?: RegistryOptions) => void;
+    statKey: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<KeyStat>;
+    statKeySync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => KeyStat;
+}
+/**
+ * Creates the registry API bound to a lazy driver provider.
+ *
+ * Each call creates fully isolated per-instance state: `isSupported`,
+ * `driver`, and `driverProbed` live in this closure, every returned
+ * function closes over its own provider, and every key handed out
+ * (`openKey`, `createKey`, `Registry.*`) is registered with this
+ * instance's driver context. Importing several
+ * runtime subpaths in one process therefore never cross-talks: the
+ * first subpath imported cannot poison the others.
+ *
+ * @internal
+ */
+export declare function createRegistryApi(provider: RegistryDriverProvider): RegistryCoreApi;

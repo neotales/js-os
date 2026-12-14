@@ -4,8 +4,8 @@
 // violation that the runtime lanes cannot see:
 //
 //   (a) a `@neotales/<pkg>/ffi` subpath, a published import that was removed;
-//   (b) a static `vael:` import (VaelJS modules are only imported dynamically
-//       behind capability guards, or in `eng/`);
+//   (b) a static `vael:`/`bun:`/`tjs:` import (runtime modules are only
+//       imported dynamically behind capability guards, or in `eng/`);
 //   (c) a top-level `await` / `for await` (zero-TLA is a structural guarantee,
 //       not a cold-import timing).
 //
@@ -17,7 +17,7 @@ const root = join(import.meta.dirname, "../..");
 const jsrRoot = join(root, "os/jsr");
 
 const FFI_SUBPATH = /@neotales\/[a-z-]+\/ffi/;
-const STATIC_VAEL_IMPORT = /\b(?:from|import)\s*["']vael:[^"']*["']/;
+const STATIC_VAEL_IMPORT = /\b(?:from|import)\s*["'](?:vael|bun|tjs):[^"']*["']/;
 
 export interface Violation {
   file: string;
@@ -156,7 +156,7 @@ export function checkSource(file: string, source: string): Violation[] {
       file,
       line: lineOf(source, match.index ?? 0),
       rule: "static-vael-import",
-      detail: "static `vael:` import; import it dynamically behind a capability guard",
+      detail: "static `vael:`/`bun:`/`tjs:` import; import it dynamically behind a capability guard",
     });
   }
   for (const index of findTopLevelAwaits(source)) {
@@ -228,16 +228,37 @@ export function maskComments(source: string): string {
   return chars.join("");
 }
 
-/** Returns the relative specifiers of static `import` / `export ... from` edges (dynamic `import()` excluded). */
+/** Returns the relative and bare `@neotales/...` specifiers of static `import` / `export ... from` edges (dynamic `import()` excluded). Bare self-package specifiers are returned so the isolation walker can reject them instead of silently skipping non-relative edges. */
 export function staticImportSpecifiers(source: string): string[] {
   const code = maskComments(source);
   const specifiers: string[] = [];
-  const pattern = /\bfrom\s*["'](\.[^"']+)["']|\bimport\s*["'](\.[^"']+)["']/g;
+  const pattern = /\bfrom\s*["'](\.[^"']+|@neotales\/[^"']+)["']|\bimport\s*["'](\.[^"']+|@neotales\/[^"']+)["']/g;
   for (const match of code.matchAll(pattern)) {
     const specifier = match[1] ?? match[2];
     if (specifier !== undefined) specifiers.push(specifier);
   }
   return specifiers;
+}
+
+/** Returns the string-literal specifiers of dynamic `import("...")` calls (comments masked, variable specifiers excluded). */
+export function dynamicImportSpecifiers(source: string): string[] {
+  const code = maskComments(source);
+  const specifiers: string[] = [];
+  const pattern = /\bimport\s*\(\s*["']([^"']+)["']/g;
+  for (const match of code.matchAll(pattern)) {
+    specifiers.push(match[1]!);
+  }
+  return specifiers;
+}
+
+/** Basename without its `.ts`/`.js` extension, so extensionless specifiers (`./ffi_bun`) match adapters too. */
+function specifierStem(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return name.replace(/\.(?:ts|js|mjs|cjs)$/, "");
+}
+
+function stemSet(names: ReadonlySet<string> | readonly string[]): Set<string> {
+  return new Set([...names].map((name) => name.replace(/\.(?:ts|js|mjs|cjs)$/, "")));
 }
 
 function normalizePath(path: string): string {
@@ -269,17 +290,39 @@ function baseName(path: string): string {
  */
 export function checkImportGraphIsolation(jsrDir: string, readFile: (path: string) => string): Violation[] {
   const violations: Violation[] = [];
+  const universalStems = stemSet(UNIVERSAL_BARRELS);
+  const adapterStems = stemSet(RUNTIME_ADAPTERS);
+  // Forbidden dynamic-import targets for every runtime: universal barrels and
+  // sibling adapters. In particular non-txiki entrypoints must never reach
+  // `ffi_bun`/`bun_ffi`/`ffi_deno`/`ffi_node`/`ffi_koffi`/`ffi.ts`/`mod.ts`
+  // (etc.) through `import()`; txiki may only dynamically load its own
+  // `ffi_txiki.ts`. Stems are compared without extension so `./ffi_bun` and
+  // `./ffi_bun.ts` are both caught.
+  const forbiddenDynamicStems = new Set([...universalStems, ...adapterStems]);
   for (const pkg of RUNTIME_PACKAGES) {
     const manifestPath = join(jsrDir, pkg, "deno.json");
     const manifest = JSON.parse(readFile(manifestPath)) as { exports?: Record<string, string> };
+    const selfPackage = `@neotales/${pkg}`;
     for (const runtime of RUNTIME_SUBPATHS) {
       const entryRel = manifest.exports?.[`./${runtime}`];
       if (entryRel === undefined) continue;
       const entryFile = join(jsrDir, pkg, entryRel);
       const allowed = new Set(ALLOWED_ADAPTERS[runtime] ?? []);
+      const allowedStems = stemSet(allowed);
       const visited = new Set<string>([entryFile]);
       const queue: string[] = [entryFile];
       const parent = new Map<string, string>();
+      const chainTo = (target: string | undefined): string => {
+        const chain: string[] = [];
+        let cursor: string | undefined = target;
+        while (cursor !== undefined) {
+          chain.unshift(baseName(cursor));
+          cursor = parent.get(cursor);
+        }
+        return chain.join(" -> ");
+      };
+      const isSelfPackage = (specifier: string): boolean =>
+        specifier === selfPackage || specifier.startsWith(`${selfPackage}/`);
       while (queue.length > 0) {
         const current = queue.shift()!;
         let source: string;
@@ -289,28 +332,51 @@ export function checkImportGraphIsolation(jsrDir: string, readFile: (path: strin
           continue;
         }
         for (const specifier of staticImportSpecifiers(source)) {
+          if (isSelfPackage(specifier)) {
+            violations.push({
+              file: entryFile,
+              line: 1,
+              rule: "import-graph-isolation",
+              detail:
+                `@neotales/${pkg}/${runtime} must not import bare self-package specifier ${specifier} (via ${chainTo(current)}); ` +
+                `single-runtime entrypoints may only reach the pure core and their own ${runtime} adapter`,
+            });
+            continue;
+          }
+          if (!specifier.startsWith(".")) continue;
           const target = resolveSpecifier(current, specifier);
           if (visited.has(target)) continue;
           visited.add(target);
           parent.set(target, current);
           queue.push(target);
           const name = baseName(target);
-          if (UNIVERSAL_BARRELS.has(name) || (RUNTIME_ADAPTERS.has(name) && !allowed.has(name))) {
-            const chain: string[] = [];
-            let cursor: string | undefined = target;
-            while (cursor !== undefined) {
-              chain.unshift(baseName(cursor));
-              cursor = parent.get(cursor);
-            }
+          const stem = specifierStem(target);
+          if (universalStems.has(stem) || (adapterStems.has(stem) && !allowedStems.has(stem))) {
             violations.push({
               file: entryFile,
               line: 1,
               rule: "import-graph-isolation",
               detail:
-                `@neotales/${pkg}/${runtime} must not transitively import ${name} (via ${chain.join(" -> ")}); ` +
+                `@neotales/${pkg}/${runtime} must not transitively import ${name} (via ${chainTo(target)}); ` +
                 `single-runtime entrypoints may only reach the pure core and their own ${runtime} adapter`,
             });
           }
+        }
+        for (const specifier of dynamicImportSpecifiers(source)) {
+          const stem = specifierStem(specifier);
+          const isForbiddenDynamic =
+            isSelfPackage(specifier) ||
+            (forbiddenDynamicStems.has(stem) && !allowedStems.has(stem)) ||
+            (runtime !== "txiki" && forbiddenDynamicStems.has(stem));
+          if (!isForbiddenDynamic) continue;
+          violations.push({
+            file: entryFile,
+            line: 1,
+            rule: "import-graph-isolation",
+            detail:
+              `@neotales/${pkg}/${runtime} must not dynamically import ${specifier} (via ${chainTo(current)}); ` +
+              `single-runtime entrypoints may only reach the pure core and their own ${runtime} adapter`,
+          });
         }
       }
     }
