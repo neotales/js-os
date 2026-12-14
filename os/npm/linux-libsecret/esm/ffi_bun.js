@@ -1,7 +1,7 @@
 import { GCancellableHandle, LibsecretErrorHandle, prepareGCancellable, prepareLibsecretError, releaseGCancellable, SecretPasswordHandle, SecretSchemaHandle, setLibsecretError, } from "./types.js";
 import { copyExactBytes, detectEndianness, detectPointerWidth, readGSize, requireLibsecretAbi, } from "./abi.js";
 import { decodeUtf8 } from "./encoding.js";
-import { retainAlive } from "./retain.js";
+import { retainAlive, wipeSecret } from "./retain.js";
 import { libsecretError } from "./errors.js";
 // Fail closed before loading native code: every operation parses 64-bit
 // little-endian GError and pointer structures. The gate runs inside the lazy
@@ -202,18 +202,26 @@ function secretPasswordStoreSync(schema, collection, label, password, cancellabl
         throw new TypeError("The libsecret attribute terminator must be null.");
     prepareLibsecretError(errorOut, runtime);
     const errorStorage = new Uint8Array(8);
+    const passwordBytes = cstr(password);
     const owners = [
         cstr(collection),
         cstr(label),
-        cstr(password),
+        passwordBytes,
         errorStorage,
         cstr(attributeName1),
         cstr(attributeValue1),
         cstr(attributeName2),
         cstr(attributeValue2),
     ];
-    const stored = libsecretLib().symbols.secret_password_store_sync(schemaPointer(schema), bunPtr(owners[0]), bunPtr(owners[1]), bunPtr(owners[2]), cancellable === null ? null : cancellablePointer(cancellable), bunPtr(owners[3]), bunPtr(owners[4]), bunPtr(owners[5]), bunPtr(owners[6]), bunPtr(owners[7]), terminator);
-    retainAlive(owners);
+    let stored;
+    try {
+        stored = libsecretLib().symbols.secret_password_store_sync(schemaPointer(schema), bunPtr(owners[0]), bunPtr(owners[1]), bunPtr(owners[2]), cancellable === null ? null : cancellablePointer(cancellable), bunPtr(owners[3]), bunPtr(owners[4]), bunPtr(owners[5]), bunPtr(owners[6]), bunPtr(owners[7]), terminator);
+    }
+    finally {
+        // Keep the cstring copies alive across the call, then wipe the plaintext.
+        retainAlive(owners);
+        wipeSecret(passwordBytes);
+    }
     captureError(errorOut, errorStorage);
     return Boolean(stored);
 }

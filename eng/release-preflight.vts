@@ -236,12 +236,19 @@ const SKIP_ACTIONS = new Set(["verified-skip", "skip-existing"]);
 /**
  * TOCTOU guard for `--publish --expect-plan`: the freshly recomputed plan must
  * match the preflight plan on tag, version, order, and per-package
- * name/version/dirs/sha512 integrity. The only tolerated drift is a registry
- * action moving `publish -> verified-skip|skip-existing` (the version appeared
- * between preflight and publish, so publishing must skip it rather than
- * republish). Every other change — including skip -> publish (a version
- * disappeared) or any integrity/name/dir change — fails closed. Exported for
- * unit tests.
+ * name/version/dirs. The only tolerated drift is a registry action moving
+ * `publish -> verified-skip|skip-existing` (the version appeared between
+ * preflight and publish, so publishing must skip it rather than republish).
+ * Every other action change — including skip -> publish (a version
+ * disappeared) or any name/dir/version change — fails closed.
+ *
+ * Tarball `integrity` is intentionally NOT compared across plans. Preflight and
+ * publish run as separate CI jobs, and `pnpm pack` gzip headers and timestamps
+ * can differ between jobs even for identical sources, so a byte-identical
+ * cross-job sha512 is not a safe invariant. Within each job npm `verified-skip`
+ * already requires the local packed tarball's sha512 to equal the registry's
+ * `dist.integrity` (and fails closed otherwise), which is the authoritative
+ * byte comparison. Exported for unit tests.
  */
 export function comparePlan(expected: ReleasePlan, actual: ReleasePlan): void {
   if (expected.tag !== actual.tag) {
@@ -255,18 +262,22 @@ export function comparePlan(expected: ReleasePlan, actual: ReleasePlan): void {
       `--expect-plan order differs: plan ${expected.order.join(",")} != actual ${actual.order.join(",")}`,
     );
   }
-  const identity = (p: PlanPackage) =>
-    `${p.short}|${p.name}@${p.version}|jsr=${p.jsrDir}|npm=${p.npmDir}|integrity=${p.integrity ?? "<none>"}`;
-  const planned = expected.packages.map(identity).sort();
-  const fresh = actual.packages.map(identity).sort();
-  if (JSON.stringify(planned) !== JSON.stringify(fresh)) {
-    throw new Error(
-      `--expect-plan package identity differs from checkout:\nplan: ${planned.join(", ")}\nactual: ${fresh.join(", ")}`,
-    );
+  const key = (p: PlanPackage) => `${p.short}@${p.version}:${p.jsrDir}:${p.npmDir}`;
+  const a = expected.packages.map(key).sort();
+  const b = actual.packages.map(key).sort();
+  if (JSON.stringify(a) !== JSON.stringify(b)) {
+    throw new Error(`--expect-plan package set differs from checkout:\nplan: ${a.join(", ")}\nactual: ${b.join(", ")}`);
   }
   const actualByShort = new Map(actual.packages.map((p) => [p.short, p]));
   for (const exp of expected.packages) {
     const act = actualByShort.get(exp.short) as PlanPackage;
+    const identity = (p: PlanPackage) =>
+      `${p.name}@${p.version} jsrDir=${p.jsrDir} npmDir=${p.npmDir}`;
+    if (identity(exp) !== identity(act)) {
+      throw new Error(
+        `--expect-plan package ${exp.short} differs (name/version/dirs):\nplan: ${identity(exp)}\nactual: ${identity(act)}`,
+      );
+    }
     for (const field of ["jsrAction", "npmAction"] as const) {
       if (exp[field] === act[field]) continue;
       if (exp[field] === "publish" && SKIP_ACTIONS.has(act[field])) continue;

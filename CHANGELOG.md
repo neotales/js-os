@@ -60,6 +60,9 @@ once under the new names.
   `persistence: "session" | "local-machine" | "enterprise"` (default
   `"local-machine"`).
 - `removeSecret(service, account)` -> `removeSecret(target | service, account?)`.
+- `service` must not contain `/` (it is the target-name separator); a
+  `TypeError` with code `VAEL_WIN32_INVALID_TARGET` is thrown so
+  `"{service}/{account}"` always round-trips. `account` may still contain `/`.
 - Exported helpers: `targetNameFor`, `parseCredTargetName`,
   `MAX_CREDENTIAL_BLOB_BYTES`.
 - `CredType` / `CredPersist` / `CredWriteFlags` / `CredEnumerateFlags` are now
@@ -113,7 +116,9 @@ once under the new names.
   (browser, workerd, QuickJS, VaelJS native) no longer loads FFI or stalls.
   Under VaelJS the guarded `vael:*` native module is the first-choice backend;
   an explicit Vael capability denial is never bypassed via
-  `process.getBuiltinModule`.
+  `process.getBuiltinModule`. This is now enforced statically by
+  `check:source-hygiene`, alongside checks for removed `@neotales/*/ffi` JSDoc
+  imports and static `vael:` imports.
 - Purpose-built error classes with enumerable `.code`: `KeychainError`
   (`VAEL_DARWIN_*`), `LibsecretError` (`VAEL_LINUX_*`), `WinCredError`
   (`VAEL_WIN32_*`), and `RegistryError` (`VAEL_WIN32_*`, plus `.status` and
@@ -134,9 +139,13 @@ once under the new names.
   bytes are now copied before `CredFree` in every backend, and vault layers
   wipe temporary secret buffers.
 - **H-1 — GC use-after-free on unretained native pointers.** Temporary
-  `Uint8Array` pointer owners across all FFI backends are now retained
-  observably across each native call (`retaining(...)`), preventing
-  collected/moved buffers during JIT-optimized calls.
+  `Uint8Array` pointer owners across all FFI backends (including
+  `win-registry`) are now retained observably across each native call
+  (`retaining(...)` / `retainAlive(...)`), preventing collected/moved buffers
+  during JIT-optimized calls. The helpers keep no module-level reference, so no
+  buffer — least of all a plaintext secret copy — survives the call; the
+  `linux-libsecret` store path also wipes its temporary password buffer in a
+  `finally`.
 - **H-5 — Broken Win32 token handle dereferencing in `is-elevated`
   (`ffi_txiki.ts`).** The token-handle *buffer* was passed to
   `GetTokenInformation`/`CloseHandle` instead of the dereferenced 64-bit
@@ -153,6 +162,9 @@ once under the new names.
   `.subarray()` (exact copy returned).
 - Wide-string decoding no longer spreads unbounded arrays into
   `String.fromCharCode` (stack-overflow safe chunking).
+- The async-first lane (`test:async`) and the JSR typecheck (`test:types`) now
+  run in `vjs check`, `check.yml`, and `release.yml`; `check:source-hygiene`
+  guards the zero-TLA/static-`vael:`/removed-subpath invariants in all three.
 
 ### Benchmarks
 

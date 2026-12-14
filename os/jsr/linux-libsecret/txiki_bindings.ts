@@ -32,17 +32,7 @@ import {
   widthFromByteSize,
 } from "./abi.ts";
 import { decodeUtf8 } from "./encoding.ts";
-
-let retainSink: readonly unknown[] = [];
-function retainAlive(owners: readonly unknown[]): void {
-  retainSink = owners;
-  let total = 0;
-  for (const owner of retainSink) {
-    if (owner instanceof Uint8Array) total += owner.byteLength;
-    else if (Array.isArray(owner)) total += owner.length;
-  }
-  if (total < 0) throw new Error("unreachable");
-}
+import { retainAlive, wipeSecret } from "./retain.ts";
 
 
 /** An opened `tjs:ffi` library. */
@@ -374,29 +364,36 @@ export function createTxikiBackend(
     }
     prepareLibsecretError(errorOut, runtime);
     const errorStorage = new Uint8Array(8);
+    const passwordBytes = cstr(password);
     const owners = [
       cstr(collection),
       cstr(label),
-      cstr(password),
+      passwordBytes,
       cstr(attributeName1),
       cstr(attributeValue1),
       cstr(attributeName2),
       cstr(attributeValue2),
     ];
-    const stored = libsecret.symbols.secret_password_store_sync(
-      schemaPointer(schema),
-      owners[0],
-      owners[1],
-      owners[2],
-      cancellable === null ? null : cancellablePointer(cancellable),
-      errorStorage,
-      owners[3],
-      owners[4],
-      owners[5],
-      owners[6],
-      null,
-    ) as number;
-    retainAlive(owners);
+    let stored: number;
+    try {
+      stored = libsecret.symbols.secret_password_store_sync(
+        schemaPointer(schema),
+        owners[0],
+        owners[1],
+        owners[2],
+        cancellable === null ? null : cancellablePointer(cancellable),
+        errorStorage,
+        owners[3],
+        owners[4],
+        owners[5],
+        owners[6],
+        null,
+      ) as number;
+    } finally {
+      // Keep the cstring copies alive across the call, then wipe the plaintext.
+      retainAlive(owners);
+      wipeSecret(passwordBytes);
+    }
     captureError(errorOut, errorStorage);
     return Boolean(stored);
   }

@@ -191,6 +191,7 @@ export function createTxikiBackend(ffi) {
             const out = new Uint8Array(8);
             const filterBuffer = filter === null ? null : stringToWide(filter);
             const success = libs.advapi32.symbols.CredEnumerateW(filterBuffer === null ? null : ffi.bufferToPointer(filterBuffer), flags, countBuffer, out);
+            retainAlive([countBuffer, out, ...(filterBuffer === null ? [] : [filterBuffer])]);
             if (!success) {
                 const code = libs.kernel32.symbols.GetLastError();
                 if (code === WIN_CRED_ERROR_NOT_FOUND)

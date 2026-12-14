@@ -124,6 +124,7 @@ export const backend = {
         const target = stringToWide(targetName);
         const output = new Uint8Array(8);
         const success = advapi32Lib().symbols.CredReadW(bunPtr(target), type, 0, bunPtr(output));
+        retainAlive([target, output]);
         if (!success) {
             const code = kernel32Lib().symbols.GetLastError();
             if (code === WIN_CRED_ERROR_NOT_FOUND)
@@ -154,6 +155,7 @@ export const backend = {
         const output = new Uint8Array(8);
         const filterBuffer = filter === null ? null : stringToWide(filter);
         const success = advapi32Lib().symbols.CredEnumerateW(filterBuffer === null ? null : bunPtr(filterBuffer), flags, bunPtr(countBuffer), bunPtr(output));
+        retainAlive([countBuffer, output, ...(filterBuffer === null ? [] : [filterBuffer])]);
         if (!success) {
             const code = kernel32Lib().symbols.GetLastError();
             if (code === WIN_CRED_ERROR_NOT_FOUND)

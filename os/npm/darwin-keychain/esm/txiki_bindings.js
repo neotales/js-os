@@ -10,20 +10,7 @@
  * @module
  * @internal
  */
-import { retaining } from "./retain.js";
-let retainSink = [];
-function retainAlive(owners) {
-    retainSink = owners;
-    let total = 0;
-    for (const owner of retainSink) {
-        if (owner instanceof Uint8Array)
-            total += owner.byteLength;
-        else if (Array.isArray(owner))
-            total += owner.length;
-    }
-    if (total < 0)
-        throw new Error("unreachable");
-}
+import { retainAlive, retaining } from "./retain.js";
 /** The Security.framework symbols requested from `tjs:ffi`. */
 export const TXIKI_SECURITY_SYMBOLS = {
     SecKeychainFindGenericPassword: {

@@ -19,6 +19,7 @@ import {
   pointerWidth,
 } from "./hkey.ts";
 import { readRegistryValue } from "./query_value.ts";
+import { retaining } from "./retain.ts";
 import {
   ERROR_NO_MORE_ITEMS,
   ERROR_SUCCESS,
@@ -144,13 +145,16 @@ export function createTxikiBackend(
   const backend: RegistryBackend = {
     openKey(hkey, subKey, access) {
       const resultBuf = new Uint8Array(8);
-      const code = status(
-        fns().RegOpenKeyExW(
-          handle(hkey),
-          stringToWide(subKey),
-          0,
-          access,
-          resultBuf,
+      const wSubKey = stringToWide(subKey);
+      const code = retaining([wSubKey, resultBuf], () =>
+        status(
+          fns().RegOpenKeyExW(
+            handle(hkey),
+            wSubKey,
+            0,
+            access,
+            resultBuf,
+          ),
         ),
       );
 
@@ -164,17 +168,20 @@ export function createTxikiBackend(
     createKey(hkey, subKey, access) {
       const handleBuf = new Uint8Array(8);
       const dispositionBuf = new Uint8Array(4);
-      const code = status(
-        fns().RegCreateKeyExW(
-          handle(hkey),
-          stringToWide(subKey),
-          0,
-          null,
-          0,
-          access,
-          null,
-          handleBuf,
-          dispositionBuf,
+      const wSubKey = stringToWide(subKey);
+      const code = retaining([wSubKey, handleBuf, dispositionBuf], () =>
+        status(
+          fns().RegCreateKeyExW(
+            handle(hkey),
+            wSubKey,
+            0,
+            null,
+            0,
+            access,
+            null,
+            handleBuf,
+            dispositionBuf,
+          ),
         ),
       );
 
@@ -195,14 +202,16 @@ export function createTxikiBackend(
     },
 
     deleteKey(hkey, subKey) {
-      return status(
-        fns().RegDeleteKeyW(handle(hkey), stringToWide(subKey)),
+      const wide = stringToWide(subKey);
+      return retaining([wide], () =>
+        status(fns().RegDeleteKeyW(handle(hkey), wide)),
       );
     },
 
     deleteValue(hkey, valueName) {
-      return status(
-        fns().RegDeleteValueW(handle(hkey), stringToWide(valueName)),
+      const wide = stringToWide(valueName);
+      return retaining([wide], () =>
+        status(fns().RegDeleteValueW(handle(hkey), wide)),
       );
     },
 
@@ -213,21 +222,32 @@ export function createTxikiBackend(
       const maxValueNameLenBuf = new Uint8Array(4);
       const maxValueLenBuf = new Uint8Array(4);
       const lastWriteTimeBuf = new Uint8Array(8);
-      const code = status(
-        fns().RegQueryInfoKeyW(
-          handle(hkey),
-          null,
-          null,
-          null,
+      const code = retaining(
+        [
           subKeyCountBuf,
           maxSubKeyLenBuf,
-          null,
           valueCountBuf,
           maxValueNameLenBuf,
           maxValueLenBuf,
-          null,
           lastWriteTimeBuf,
-        ),
+        ],
+        () =>
+          status(
+            fns().RegQueryInfoKeyW(
+              handle(hkey),
+              null,
+              null,
+              null,
+              subKeyCountBuf,
+              maxSubKeyLenBuf,
+              null,
+              valueCountBuf,
+              maxValueNameLenBuf,
+              maxValueLenBuf,
+              null,
+              lastWriteTimeBuf,
+            ),
+          ),
       );
 
       if (code !== ERROR_SUCCESS) {
@@ -252,16 +272,18 @@ export function createTxikiBackend(
 
       writeU32(sizeBuf, nameBufferSize + 1);
 
-      const code = status(
-        fns().RegEnumKeyExW(
-          handle(hkey),
-          index,
-          nameBuf,
-          sizeBuf,
-          null,
-          null,
-          null,
-          null,
+      const code = retaining([nameBuf, sizeBuf], () =>
+        status(
+          fns().RegEnumKeyExW(
+            handle(hkey),
+            index,
+            nameBuf,
+            sizeBuf,
+            null,
+            null,
+            null,
+            null,
+          ),
         ),
       );
 
@@ -281,16 +303,18 @@ export function createTxikiBackend(
 
       writeU32(sizeBuf, nameBufferSize + 1);
 
-      const code = status(
-        fns().RegEnumValueW(
-          handle(hkey),
-          index,
-          nameBuf,
-          sizeBuf,
-          null,
-          typeBuf,
-          null,
-          null,
+      const code = retaining([nameBuf, sizeBuf, typeBuf], () =>
+        status(
+          fns().RegEnumValueW(
+            handle(hkey),
+            index,
+            nameBuf,
+            sizeBuf,
+            null,
+            typeBuf,
+            null,
+            null,
+          ),
         ),
       );
 
@@ -307,30 +331,35 @@ export function createTxikiBackend(
 
     queryValue(hkey, valueName) {
       const wName = stringToWide(valueName);
-      return readRegistryValue(
-        (buffer, typeBuf, sizeBuf) =>
-          status(
-            fns().RegQueryValueExW(
-              handle(hkey),
-              wName,
-              null,
-              typeBuf,
-              buffer,
-              sizeBuf,
+      return retaining([wName], () =>
+        readRegistryValue(
+          (buffer, typeBuf, sizeBuf) =>
+            status(
+              fns().RegQueryValueExW(
+                handle(hkey),
+                wName,
+                null,
+                typeBuf,
+                buffer,
+                sizeBuf,
+              ),
             ),
-          ),
+        ),
       );
     },
 
     setValue(hkey, valueName, type, data) {
-      const code = status(
-        fns().RegSetValueExW(
-          handle(hkey),
-          stringToWide(valueName),
-          0,
-          type,
-          data,
-          data.length,
+      const wide = stringToWide(valueName);
+      const code = retaining([wide, data], () =>
+        status(
+          fns().RegSetValueExW(
+            handle(hkey),
+            wide,
+            0,
+            type,
+            data,
+            data.length,
+          ),
         ),
       );
 

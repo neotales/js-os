@@ -1,7 +1,10 @@
 /**
  * Shared keychain types.
  *
- * @module @neotales/darwin-keychain/ffi
+ * Internal: not a public entrypoint; import `@neotales/darwin-keychain`.
+ *
+ * @module
+ * @internal
  */
 /**
  * Secret record returned by keychain listing operations.
@@ -26,7 +29,7 @@ export interface SecretRecord {
  *
  * @example
  * ```ts
- * import type { KeychainRuntime } from "@neotales/darwin-keychain/ffi";
+ * import type { KeychainRuntime } from "./ffi.ts";
  *
  * const runtime: KeychainRuntime = "deno";
  * ```
@@ -41,7 +44,7 @@ export type KeychainRuntime = "deno" | "node" | "bun" | "tjs" | "koffi";
  *
  * @example
  * ```ts
- * import { KeychainHandle } from "@neotales/darwin-keychain/ffi";
+ * import { KeychainHandle } from "./ffi.ts";
  *
  * const handle = new KeychainHandle("deno", 0n);
  * ```
@@ -55,7 +58,7 @@ export declare class KeychainHandle {
      * @param pointer Private native reference.
      * @example
      * ```ts
-     * import { KeychainHandle } from "@neotales/darwin-keychain/ffi";
+     * import { KeychainHandle } from "./ffi.ts";
      *
      * const handle = new KeychainHandle("deno", 0n);
      * ```
@@ -69,7 +72,7 @@ export declare class KeychainHandle {
      * @returns The underlying reference.
      * @example
      * ```ts
-     * import { KeychainHandle } from "@neotales/darwin-keychain/ffi";
+     * import { KeychainHandle } from "./ffi.ts";
      *
      * const pointer = new KeychainHandle("deno", 0n).valueOf();
      * ```
@@ -81,7 +84,7 @@ export declare class KeychainHandle {
  *
  * @example
  * ```ts
- * import type { GenericPassword } from "@neotales/darwin-keychain/ffi";
+ * import type { GenericPassword } from "./ffi.ts";
  *
  * const password: GenericPassword | null = null;
  * ```
@@ -97,7 +100,7 @@ export interface GenericPassword {
  *
  * @example
  * ```ts
- * import type { DarwinKeychainBackend } from "@neotales/darwin-keychain/ffi";
+ * import type { DarwinKeychainBackend } from "./ffi.ts";
  *
  * const backend: DarwinKeychainBackend | undefined = undefined;
  * ```
@@ -111,7 +114,7 @@ export interface DarwinKeychainBackend {
      * @returns Secret bytes, or `null` when absent.
      * @example
      * ```ts
-     * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
+     * import { DarwinKeychain } from "./ffi.ts";
      *
      * const secret = DarwinKeychain.getSecretBytes("service", "account");
      * ```
@@ -126,7 +129,7 @@ export interface DarwinKeychainBackend {
      * @returns Nothing.
      * @example
      * ```ts
-     * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
+     * import { DarwinKeychain } from "./ffi.ts";
      *
      * DarwinKeychain.saveSecretBytes("service", "account", new Uint8Array([1]));
      * ```
@@ -140,7 +143,7 @@ export interface DarwinKeychainBackend {
      * @returns `true` when an item was removed.
      * @example
      * ```ts
-     * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
+     * import { DarwinKeychain } from "./ffi.ts";
      *
      * DarwinKeychain.removeSecret("service", "account");
      * ```
@@ -153,7 +156,7 @@ export interface DarwinKeychainBackend {
      * @returns Matching secret records.
      * @example
      * ```ts
-     * import { DarwinKeychain } from "@neotales/darwin-keychain/ffi";
+     * import { DarwinKeychain } from "./ffi.ts";
      *
      * const records = DarwinKeychain.listSecrets("service");
      * ```
@@ -171,7 +174,7 @@ export interface DarwinKeychainBackend {
  * @returns `true` when the runtime is executing on macOS.
  * @example
  * ```ts
- * import { DARWIN } from "@neotales/darwin-keychain/ffi";
+ * import { DARWIN } from "./ffi.ts";
  *
  * if (DARWIN) console.log("macOS runtime");
  * ```

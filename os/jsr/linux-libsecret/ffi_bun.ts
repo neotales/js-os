@@ -18,7 +18,7 @@ import {
   requireLibsecretAbi,
 } from "./abi.ts";
 import { decodeUtf8 } from "./encoding.ts";
-import { retainAlive } from "./retain.ts";
+import { retainAlive, wipeSecret } from "./retain.ts";
 import { libsecretError } from "./errors.ts";
 
 type Pointer = number;
@@ -316,30 +316,37 @@ function secretPasswordStoreSync(
     throw new TypeError("The libsecret attribute terminator must be null.");
   prepareLibsecretError(errorOut, runtime);
   const errorStorage = new Uint8Array(8);
+  const passwordBytes = cstr(password);
   const owners = [
     cstr(collection),
     cstr(label),
-    cstr(password),
+    passwordBytes,
     errorStorage,
     cstr(attributeName1),
     cstr(attributeValue1),
     cstr(attributeName2),
     cstr(attributeValue2),
   ];
-  const stored = libsecretLib().symbols.secret_password_store_sync(
-    schemaPointer(schema),
-    bunPtr(owners[0]),
-    bunPtr(owners[1]),
-    bunPtr(owners[2]),
-    cancellable === null ? null : cancellablePointer(cancellable),
-    bunPtr(owners[3]),
-    bunPtr(owners[4]),
-    bunPtr(owners[5]),
-    bunPtr(owners[6]),
-    bunPtr(owners[7]),
-    terminator,
-  );
-  retainAlive(owners);
+  let stored: number;
+  try {
+    stored = libsecretLib().symbols.secret_password_store_sync(
+      schemaPointer(schema),
+      bunPtr(owners[0]),
+      bunPtr(owners[1]),
+      bunPtr(owners[2]),
+      cancellable === null ? null : cancellablePointer(cancellable),
+      bunPtr(owners[3]),
+      bunPtr(owners[4]),
+      bunPtr(owners[5]),
+      bunPtr(owners[6]),
+      bunPtr(owners[7]),
+      terminator,
+    );
+  } finally {
+    // Keep the cstring copies alive across the call, then wipe the plaintext.
+    retainAlive(owners);
+    wipeSecret(passwordBytes);
+  }
   captureError(errorOut, errorStorage);
   return Boolean(stored);
 }

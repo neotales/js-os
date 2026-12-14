@@ -1,4 +1,10 @@
-/** Native Windows Credential Manager types and helpers. @module @neotales/win-cred/ffi */
+/**
+ * Native Windows Credential Manager types and helpers. Internal: not a public
+ * entrypoint.
+ *
+ * @module
+ * @internal
+ */
 /** Windows Credential Manager credential types. */
 export declare const CredType: {
     /** Generic application credential. */
@@ -75,7 +81,7 @@ export declare const WINDOWS: boolean;
  * @returns Null-terminated UTF-16LE bytes.
  * @example
  * ```ts
- * import { stringToWide } from "@neotales/win-cred/ffi";
+ * import { stringToWide } from "./types.ts";
  *
  * const buffer = stringToWide("credential");
  * ```
@@ -98,7 +104,7 @@ export interface WinCredentials {
      * @throws {Error} If Windows rejects the write.
      * @example
      * ```ts
-     * import { CredType, WinCred } from "@neotales/win-cred/ffi";
+     * import { CredType, WinCred } from "./ffi.ts";
      *
      * WinCred.write({ targetName: "target", type: CredType.GENERIC } as never, 0);
      * ```
@@ -111,7 +117,7 @@ export interface WinCredentials {
      * @returns The credential, or `null` when missing.
      * @example
      * ```ts
-     * import { CredType, WinCred } from "@neotales/win-cred/ffi";
+     * import { CredType, WinCred } from "./ffi.ts";
      *
      * const credential = WinCred.read("target", CredType.GENERIC);
      * ```
@@ -124,7 +130,7 @@ export interface WinCredentials {
      * @returns Whether a credential was deleted.
      * @example
      * ```ts
-     * import { CredType, WinCred } from "@neotales/win-cred/ffi";
+     * import { CredType, WinCred } from "./ffi.ts";
      *
      * WinCred.delete("target", CredType.GENERIC);
      * ```
@@ -137,7 +143,7 @@ export interface WinCredentials {
      * @returns Matching credentials.
      * @example
      * ```ts
-     * import { CredEnumerateFlags, WinCred } from "@neotales/win-cred/ffi";
+     * import { CredEnumerateFlags, WinCred } from "./ffi.ts";
      *
      * const credentials = WinCred.enumerate(null, CredEnumerateFlags.ALL_CREDENTIALS);
      * ```
@@ -186,6 +192,13 @@ export interface CredEntry {
 }
 /** Full credential returned by `getSecret`, extending {@linkcode CredEntry} with secret bytes. */
 export interface CredSecret extends CredEntry {
-    /** Raw secret payload bytes (maximum 2,560 bytes). */
+    /**
+     * Raw secret payload bytes (maximum 2,560 bytes).
+     *
+     * This is a caller-owned copy: the vault wipes its transient source buffer
+     * before returning, but the array you receive is not wiped for you. Call
+     * `secret.fill(0)` when you are done with it so plaintext does not linger on
+     * the heap.
+     */
     readonly secret: Uint8Array;
 }

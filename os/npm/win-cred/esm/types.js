@@ -1,4 +1,10 @@
-/** Native Windows Credential Manager types and helpers. @module @neotales/win-cred/ffi */
+/**
+ * Native Windows Credential Manager types and helpers. Internal: not a public
+ * entrypoint.
+ *
+ * @module
+ * @internal
+ */
 /** Windows Credential Manager credential types. */
 export const CredType = {
     /** Generic application credential. */
@@ -65,7 +71,7 @@ export const WINDOWS = (typeof globalThis.Deno !== "undefined" && Deno.build.os 
  * @returns Null-terminated UTF-16LE bytes.
  * @example
  * ```ts
- * import { stringToWide } from "@neotales/win-cred/ffi";
+ * import { stringToWide } from "./types.ts";
  *
  * const buffer = stringToWide("credential");
  * ```
@@ -86,7 +92,7 @@ export function stringToWide(value) {
  * @returns Decoded string.
  * @example
  * ```ts
- * import { stringToWide, wideToString } from "@neotales/win-cred/ffi";
+ * import { stringToWide, wideToString } from "./types.ts";
  *
  * console.log(wideToString(stringToWide("credential")));
  * ```

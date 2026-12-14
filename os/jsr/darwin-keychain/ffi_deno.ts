@@ -1,7 +1,10 @@
 /**
  * Deno Security.framework FFI backend.
  *
- * @module @neotales/darwin-keychain
+ * Internal: not a public entrypoint; import `@neotales/darwin-keychain` instead.
+ *
+ * @module
+ * @internal
  */
 
 import {
@@ -439,7 +442,7 @@ type KeychainApi = {
    * @returns An owned item and copied secret, or `null`.
    * @example
    * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
+   * import { Keychain } from "./ffi.ts";
    * const result = Keychain.SecKeychainFindGenericPassword("service", "account");
    * ```
    */
@@ -453,7 +456,7 @@ type KeychainApi = {
    * @returns An owned item handle.
    * @example
    * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
+   * import { Keychain } from "./ffi.ts";
    *
    * const item = Keychain.SecKeychainAddGenericPassword("service", "account", new Uint8Array());
    * ```
@@ -471,7 +474,7 @@ type KeychainApi = {
    * @returns Nothing.
    * @example
    * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
+   * import { Keychain } from "./ffi.ts";
    *
    * Keychain.SecKeychainItemModifyAttributesAndData(item, new Uint8Array());
    * ```
@@ -484,7 +487,7 @@ type KeychainApi = {
    * @returns Nothing.
    * @example
    * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
+   * import { Keychain } from "./ffi.ts";
    *
    * Keychain.SecKeychainItemDelete(item);
    * ```
@@ -497,7 +500,7 @@ type KeychainApi = {
    * @returns An owned search handle.
    * @example
    * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
+   * import { Keychain } from "./ffi.ts";
    *
    * const search = Keychain.SecKeychainSearchCreateFromAttributes("service");
    * ```
@@ -510,7 +513,7 @@ type KeychainApi = {
    * @returns The next owned item, or `null`.
    * @example
    * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
+   * import { Keychain } from "./ffi.ts";
    *
    * const item = Keychain.SecKeychainSearchCopyNext(search);
    * ```
@@ -524,7 +527,7 @@ type KeychainApi = {
    * @returns A copied record, or `null`.
    * @example
    * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
+   * import { Keychain } from "./ffi.ts";
    *
    * const record = Keychain.SecKeychainItemCopyAttributesAndData(item, "service");
    * ```
@@ -537,7 +540,7 @@ type KeychainApi = {
    * @returns Nothing.
    * @example
    * ```ts
-   * import { Keychain } from "@neotales/darwin-keychain/ffi";
+   * import { Keychain } from "./ffi.ts";
    *
    * Keychain.CFRelease(handle);
    * ```

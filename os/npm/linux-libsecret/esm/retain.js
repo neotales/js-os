@@ -3,35 +3,43 @@
  *
  * FFI backends pass pointers into `Uint8Array` storage. The array must stay
  * strongly reachable until the native function returns, even when only the
- * raw pointer was forwarded. `retainAlive` performs a post-call read of the
- * owners (assigning them to a module sink and summing their lengths), which
- * optimizing engines cannot dead-code-eliminate.
+ * raw pointer was forwarded. `retainAlive` reads every owner after the call
+ * and never stores them: no reference survives the function, so nothing (least
+ * of all a plaintext password copy) is pinned on the heap.
  *
  * @module
  * @internal
  */
-let sink = [];
 /**
- * Observably touches every owner after a native call.
+ * Observably touches every owner after a native call has returned.
+ *
+ * Reads each `Uint8Array` owner's length and its first and last byte into a
+ * local accumulator, so an optimizing engine cannot drop the post-call reads
+ * and collect a buffer whose pointer the call already used. The accumulator is
+ * local; no module-level reference is created, so nothing survives the call.
  *
  * @param owners Buffers whose storage the native call read.
  */
 export function retainAlive(owners) {
-    sink = owners;
     let total = 0;
-    for (const owner of sink) {
-        if (owner instanceof Uint8Array)
+    for (const owner of owners) {
+        if (owner instanceof Uint8Array) {
             total += owner.byteLength;
-        else if (Array.isArray(owner))
+            if (owner.byteLength > 0)
+                total += owner[0] + owner[owner.byteLength - 1];
+        }
+        else if (Array.isArray(owner)) {
             total += owner.length;
-        else if (owner && typeof owner === "object")
-            total += 1;
+        }
     }
     if (total < 0)
         throw new Error("unreachable");
 }
 /**
- * Runs a native call while retaining every owner.
+ * Runs a native call while retaining every owner for the call's duration.
+ *
+ * The owners are read in `finally` after `fn` returns, which keeps them
+ * strongly reachable across the native call without storing them anywhere.
  *
  * @param owners Buffers whose storage the native call reads.
  * @param fn Native call.
@@ -44,4 +52,15 @@ export function retaining(owners, fn) {
     finally {
         retainAlive(owners);
     }
+}
+/**
+ * Overwrites a secret buffer with zeroes.
+ *
+ * Use in a `finally` block after the native call so a plaintext copy created
+ * only for the call cannot outlive it.
+ *
+ * @param secret The buffer holding secret bytes.
+ */
+export function wipeSecret(secret) {
+    secret.fill(0);
 }

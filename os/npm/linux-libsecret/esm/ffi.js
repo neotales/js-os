@@ -1,4 +1,9 @@
-/** Native Linux libsecret API. @module @neotales/linux-libsecret/ffi */
+/**
+ * Native Linux libsecret API. Internal: not a public entrypoint.
+ *
+ * @module
+ * @internal
+ */
 import { LINUX } from "./types.js";
 import { backend as bunBackend } from "./ffi_bun.js";
 import { backend as denoBackend } from "./ffi_deno.js";
@@ -56,7 +61,7 @@ let backendPromise;
  *
  * @example
  * ```ts
- * import { isLinuxKeyringAvailable, Libsecret } from "@neotales/linux-libsecret/ffi";
+ * import { isLinuxKeyringAvailable, Libsecret } from "./ffi.ts";
  *
  * if (isLinuxKeyringAvailable()) {
  *   const schema = Libsecret.secretSchemaNew(

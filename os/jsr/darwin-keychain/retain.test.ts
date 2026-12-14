@@ -13,3 +13,18 @@ test("darwin-keychain retaining keeps owners alive during a forced GC", (t) => {
     equal(weak.every((ref) => ref.deref() !== undefined), true);
   });
 });
+
+test("darwin-keychain retaining pins nothing after it returns", (t) => {
+  const bun = (globalThis as { Bun?: { gc?: (force: boolean) => void } }).Bun;
+  const gc = bun?.gc ?? (globalThis as { gc?: (force: boolean) => void }).gc;
+  if (!gc) t.skip("forced GC is only available on Bun or Node --expose-gc");
+  const weak = (() => {
+    const owner = new Uint8Array([1, 2, 3]);
+    const ref = new WeakRef(owner);
+    retaining([owner], () => owner.byteLength);
+    return ref;
+  })();
+  gc(true);
+  gc(true);
+  equal(weak.deref(), undefined);
+});

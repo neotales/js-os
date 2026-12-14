@@ -30,6 +30,10 @@ export declare function win32Failure(operation: string, code: number): WinCredEr
  * buffers backing FFI pointers stay alive across the call on optimizing
  * engines (a bare `void owners` can be dead-code-eliminated).
  *
+ * Reads each `Uint8Array` owner's length and its first and last byte into a
+ * local accumulator. No module-level reference is created, so nothing (least
+ * of all a secret buffer) survives the call.
+ *
  * @param owners Buffers whose storage the native call read.
  *
  * @internal

@@ -5,7 +5,7 @@
  * `process.getBuiltinModule("node:module")` (no static `node:*` import, so
  * importing this module in a browser or bundler never fails).
  *
- * @module @neotales/is-elevated/ffi_koffi
+ * @module
  * @internal
  */
 /**

@@ -32,24 +32,30 @@ export function win32Failure(operation, code) {
             : "VAEL_WIN32_SYSTEM";
     return new WinCredError(vaelCode, `${operation} failed with Win32 error ${code}`, { status: code });
 }
-let retainSink = [];
 /**
  * Observably touches buffer owners after a native call has returned, so the
  * buffers backing FFI pointers stay alive across the call on optimizing
  * engines (a bare `void owners` can be dead-code-eliminated).
+ *
+ * Reads each `Uint8Array` owner's length and its first and last byte into a
+ * local accumulator. No module-level reference is created, so nothing (least
+ * of all a secret buffer) survives the call.
  *
  * @param owners Buffers whose storage the native call read.
  *
  * @internal
  */
 export function retainAlive(owners) {
-    retainSink = owners;
     let total = 0;
-    for (const owner of retainSink) {
-        if (owner instanceof Uint8Array)
+    for (const owner of owners) {
+        if (owner instanceof Uint8Array) {
             total += owner.byteLength;
-        else if (Array.isArray(owner))
+            if (owner.byteLength > 0)
+                total += owner[0] + owner[owner.byteLength - 1];
+        }
+        else if (Array.isArray(owner)) {
             total += owner.length;
+        }
     }
     if (total < 0)
         throw new Error("unreachable");

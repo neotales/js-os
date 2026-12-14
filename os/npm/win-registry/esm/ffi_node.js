@@ -17,6 +17,7 @@ import { RegistryError } from "./registry_error.js";
 import { readU32, readU64, writeU32 } from "./binary.js";
 import { hkeyToNative, pointerWidth } from "./hkey.js";
 import { readRegistryValue } from "./query_value.js";
+import { retaining } from "./retain.js";
 import { ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, stringToWide, wideToString, } from "./types.js";
 /**
  * Imports `node:ffi` through a variable specifier via `createRequire` so the
@@ -173,7 +174,7 @@ function fns() {
  *
  * @example Usage
  * ```ts
- * import { open } from "@neotales/win-registry/ffi-node";
+ * import { open } from "./ffi_node.ts";
  *
  * open();
  * console.log("advapi32.dll is ready");
@@ -190,7 +191,7 @@ export function open() {
  *
  * @example Usage
  * ```ts
- * import { isOpened } from "@neotales/win-registry/ffi-node";
+ * import { isOpened } from "./ffi_node.ts";
  *
  * console.log(isOpened());
  * ```
@@ -205,7 +206,7 @@ export function isOpened() {
  *
  * @example Usage
  * ```ts
- * import { close } from "@neotales/win-registry/ffi-node";
+ * import { close } from "./ffi_node.ts";
  *
  * close();
  * ```
@@ -251,8 +252,8 @@ function hkeyPtr(hkey) {
  *
  * @example Usage
  * ```ts
- * import { close, open } from "@neotales/win-registry/ffi-node";
- * import { backend } from "@neotales/win-registry/ffi-node";
+ * import { close, open } from "./ffi_node.ts";
+ * import { backend } from "./ffi_node.ts";
  * import { HKEY_CURRENT_USER } from "@neotales/win-registry/types";
  *
  * open();
@@ -278,7 +279,7 @@ export const backend = {
     openKey(hkey, subKey, access) {
         const wSubKey = stringToWide(subKey);
         const resultBuf = new Uint8Array(8);
-        const status = toStatus(fns().RegOpenKeyExW(hkeyPtr(hkey), wSubKey, 0, access, resultBuf));
+        const status = retaining([wSubKey, resultBuf], () => toStatus(fns().RegOpenKeyExW(hkeyPtr(hkey), wSubKey, 0, access, resultBuf)));
         if (status !== ERROR_SUCCESS) {
             throw RegistryError.fromStatus("RegOpenKeyExW", status);
         }
@@ -297,7 +298,7 @@ export const backend = {
         const wSubKey = stringToWide(subKey);
         const handleBuf = new Uint8Array(8);
         const dispositionBuf = new Uint8Array(4);
-        const status = toStatus(fns().RegCreateKeyExW(hkeyPtr(hkey), wSubKey, 0, null, 0, access, null, handleBuf, dispositionBuf));
+        const status = retaining([wSubKey, handleBuf, dispositionBuf], () => toStatus(fns().RegCreateKeyExW(hkeyPtr(hkey), wSubKey, 0, null, 0, access, null, handleBuf, dispositionBuf)));
         if (status !== ERROR_SUCCESS) {
             throw new RegistryError(`RegCreateKeyExW failed for "${subKey}" with error code ${status}`);
         }
@@ -323,10 +324,7 @@ export const backend = {
      */
     deleteKey(hkey, subKey) {
         const wide = stringToWide(subKey);
-        const status = toStatus(fns().RegDeleteKeyW(hkeyPtr(hkey), wide));
-        if (wide.byteLength < 0)
-            throw new RegistryError("unreachable");
-        return status;
+        return retaining([wide], () => toStatus(fns().RegDeleteKeyW(hkeyPtr(hkey), wide)));
     },
     /**
      * Deletes a value.
@@ -337,10 +335,7 @@ export const backend = {
      */
     deleteValue(hkey, valueName) {
         const wide = stringToWide(valueName);
-        const status = toStatus(fns().RegDeleteValueW(hkeyPtr(hkey), wide));
-        if (wide.byteLength < 0)
-            throw new RegistryError("unreachable");
-        return status;
+        return retaining([wide], () => toStatus(fns().RegDeleteValueW(hkeyPtr(hkey), wide)));
     },
     /**
      * Queries summary information about a key.
@@ -356,7 +351,14 @@ export const backend = {
         const maxValueNameLenBuf = new Uint8Array(4);
         const maxValueLenBuf = new Uint8Array(4);
         const lastWriteTimeBuf = new Uint8Array(8);
-        const status = toStatus(fns().RegQueryInfoKeyW(hkeyPtr(hkey), null, null, null, subKeyCountBuf, maxSubKeyLenBuf, null, valueCountBuf, maxValueNameLenBuf, maxValueLenBuf, null, lastWriteTimeBuf));
+        const status = retaining([
+            subKeyCountBuf,
+            maxSubKeyLenBuf,
+            valueCountBuf,
+            maxValueNameLenBuf,
+            maxValueLenBuf,
+            lastWriteTimeBuf,
+        ], () => toStatus(fns().RegQueryInfoKeyW(hkeyPtr(hkey), null, null, null, subKeyCountBuf, maxSubKeyLenBuf, null, valueCountBuf, maxValueNameLenBuf, maxValueLenBuf, null, lastWriteTimeBuf)));
         if (status !== ERROR_SUCCESS) {
             throw new RegistryError(`RegQueryInfoKeyW failed with error code ${status}`);
         }
@@ -382,7 +384,7 @@ export const backend = {
         const nameBuf = new Uint8Array((nameBufferSize + 1) * 2);
         const sizeBuf = new Uint8Array(4);
         writeU32(sizeBuf, nameBufferSize + 1);
-        const status = toStatus(fns().RegEnumKeyExW(hkeyPtr(hkey), index, nameBuf, sizeBuf, null, null, null, null));
+        const status = retaining([nameBuf, sizeBuf], () => toStatus(fns().RegEnumKeyExW(hkeyPtr(hkey), index, nameBuf, sizeBuf, null, null, null, null)));
         if (status === ERROR_NO_MORE_ITEMS) {
             return null;
         }
@@ -405,7 +407,7 @@ export const backend = {
         const sizeBuf = new Uint8Array(4);
         writeU32(sizeBuf, nameBufferSize + 1);
         const typeBuf = new Uint8Array(4);
-        const status = toStatus(fns().RegEnumValueW(hkeyPtr(hkey), index, nameBuf, sizeBuf, null, typeBuf, null, null));
+        const status = retaining([nameBuf, sizeBuf, typeBuf], () => toStatus(fns().RegEnumValueW(hkeyPtr(hkey), index, nameBuf, sizeBuf, null, typeBuf, null, null)));
         if (status === ERROR_NO_MORE_ITEMS) {
             return null;
         }
@@ -423,7 +425,7 @@ export const backend = {
      */
     queryValue(hkey, valueName) {
         const wName = stringToWide(valueName);
-        return readRegistryValue((buffer, typeBuf, sizeBuf) => toStatus(fns().RegQueryValueExW(hkeyPtr(hkey), wName, null, typeBuf, buffer, sizeBuf)));
+        return retaining([wName], () => readRegistryValue((buffer, typeBuf, sizeBuf) => toStatus(fns().RegQueryValueExW(hkeyPtr(hkey), wName, null, typeBuf, buffer, sizeBuf))));
     },
     /**
      * Writes a raw value.
@@ -435,7 +437,8 @@ export const backend = {
      * @throws {Error} If `RegSetValueExW` fails.
      */
     setValue(hkey, valueName, type, data) {
-        const status = toStatus(fns().RegSetValueExW(hkeyPtr(hkey), stringToWide(valueName), 0, type, data, data.length));
+        const wide = stringToWide(valueName);
+        const status = retaining([wide, data], () => toStatus(fns().RegSetValueExW(hkeyPtr(hkey), wide, 0, type, data, data.length)));
         if (status !== ERROR_SUCCESS) {
             throw new RegistryError(`RegSetValueExW failed with error code ${status}`);
         }

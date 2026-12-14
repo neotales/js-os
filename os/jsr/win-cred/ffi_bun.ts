@@ -137,6 +137,7 @@ export const backend: WinCredentials = {
     const target = stringToWide(targetName);
     const output = new Uint8Array(8);
     const success = advapi32Lib().symbols.CredReadW(bunPtr(target), type, 0, bunPtr(output));
+    retainAlive([target, output]);
     if (!success) {
       const code = kernel32Lib().symbols.GetLastError();
       if (code === WIN_CRED_ERROR_NOT_FOUND) return null;
@@ -168,6 +169,7 @@ export const backend: WinCredentials = {
       bunPtr(countBuffer),
       bunPtr(output),
     );
+    retainAlive([countBuffer, output, ...(filterBuffer === null ? [] : [filterBuffer])]);
     if (!success) {
       const code = kernel32Lib().symbols.GetLastError();
       if (code === WIN_CRED_ERROR_NOT_FOUND) return [];

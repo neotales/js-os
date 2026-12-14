@@ -1,4 +1,9 @@
-/** Native macOS Keychain API. @module @neotales/darwin-keychain/ffi */
+/**
+ * Native macOS Keychain API. Internal: not a public entrypoint.
+ *
+ * @module
+ * @internal
+ */
 import type { DarwinKeychainBackend, GenericPassword, KeychainHandle, SecretRecord } from "./types.js";
 import { KeychainError } from "./errors.js";
 export { KeychainError } from "./errors.js";

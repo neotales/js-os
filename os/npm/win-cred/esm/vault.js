@@ -36,6 +36,24 @@ function validateName(name, value) {
         throw new TypeError(`${name} must not contain a NUL character.`);
     }
 }
+/**
+ * Validates a service name for the `"{service}/{account}"` target encoding.
+ *
+ * `/` is reserved as the separator, so a service containing it would not
+ * round-trip: `targetNameFor("a/b", "c")` parses back as service `"a"` and
+ * account `"b/c"`. Rejecting it keeps the encoding injective.
+ *
+ * @param service The service name.
+ * @throws {TypeError} When the service is not a non-empty string, contains a
+ *   NUL, or contains `/`. The thrown error carries `.code`
+ *   `"VAEL_WIN32_INVALID_TARGET"`.
+ */
+function validateService(service) {
+    validateName("service", service);
+    if (service.includes("/")) {
+        throw withCode(new TypeError("service must not contain '/' so \"{service}/{account}\" round-trips."), "VAEL_WIN32_INVALID_TARGET");
+    }
+}
 function validateTargetName(value) {
     if (value.includes("\0")) {
         throw new TypeError("targetName must not contain a NUL character.");
@@ -55,7 +73,7 @@ function validateTargetName(value) {
  * ```
  */
 export function targetNameFor(service, account) {
-    validateName("service", service);
+    validateService(service);
     validateName("account", account);
     return `${service}/${account}`;
 }

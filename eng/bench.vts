@@ -259,7 +259,7 @@ function renderMarkdown(doc: Rec): string {
   }
   lines.push("");
 
-  lines.push("## Cold import (zero-TLA proof)", "",
+  lines.push("## Cold import (import cost)", "",
     "Fresh process per rep; median of the reps, timing one dynamic `import()` of the",
     "package barrel (`os/npm/<pkg>/esm/mod.js`). Fast, flat numbers across packages",
     "show imports do no top-level await / FFI / store work. Full samples are in",

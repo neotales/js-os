@@ -1,7 +1,10 @@
 /**
  * Shared keychain types.
  *
- * @module @neotales/darwin-keychain/ffi
+ * Internal: not a public entrypoint; import `@neotales/darwin-keychain`.
+ *
+ * @module
+ * @internal
  */
 var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (receiver, state, value, kind, f) {
     if (kind === "m") throw new TypeError("Private method is not writable");
@@ -24,7 +27,7 @@ var _KeychainHandle_pointer;
  *
  * @example
  * ```ts
- * import { KeychainHandle } from "@neotales/darwin-keychain/ffi";
+ * import { KeychainHandle } from "./ffi.ts";
  *
  * const handle = new KeychainHandle("deno", 0n);
  * ```
@@ -39,7 +42,7 @@ export class KeychainHandle {
          * @param pointer Private native reference.
          * @example
          * ```ts
-         * import { KeychainHandle } from "@neotales/darwin-keychain/ffi";
+         * import { KeychainHandle } from "./ffi.ts";
          *
          * const handle = new KeychainHandle("deno", 0n);
          * ```
@@ -60,7 +63,7 @@ export class KeychainHandle {
      * @returns The underlying reference.
      * @example
      * ```ts
-     * import { KeychainHandle } from "@neotales/darwin-keychain/ffi";
+     * import { KeychainHandle } from "./ffi.ts";
      *
      * const pointer = new KeychainHandle("deno", 0n).valueOf();
      * ```
@@ -76,7 +79,7 @@ _KeychainHandle_pointer = new WeakMap();
  * @returns `true` when the runtime is executing on macOS.
  * @example
  * ```ts
- * import { DARWIN } from "@neotales/darwin-keychain/ffi";
+ * import { DARWIN } from "./ffi.ts";
  *
  * if (DARWIN) console.log("macOS runtime");
  * ```

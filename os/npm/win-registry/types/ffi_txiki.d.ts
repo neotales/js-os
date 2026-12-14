@@ -30,7 +30,7 @@ export declare function loadTxikiBackendAsync(): Promise<Impl>;
  *
  * @example Usage
  * ```ts
- * import { open } from "@neotales/win-registry/ffi-txiki";
+ * import { open } from "./ffi_txiki.ts";
  *
  * open();
  * console.log("advapi32.dll is ready");
@@ -45,7 +45,7 @@ export declare function open(): void;
  *
  * @example Usage
  * ```ts
- * import { isOpened } from "@neotales/win-registry/ffi-txiki";
+ * import { isOpened } from "./ffi_txiki.ts";
  *
  * console.log(isOpened());
  * ```
@@ -58,7 +58,7 @@ export declare function isOpened(): boolean;
  *
  * @example Usage
  * ```ts
- * import { close } from "@neotales/win-registry/ffi-txiki";
+ * import { close } from "./ffi_txiki.ts";
  *
  * close();
  * ```
@@ -72,7 +72,7 @@ export declare function close(): void;
  *
  * @example Usage
  * ```ts
- * import { backend, close, open } from "@neotales/win-registry/ffi-txiki";
+ * import { backend, close, open } from "./ffi_txiki.ts";
  * import { HKEY_CURRENT_USER } from "@neotales/win-registry/types";
  *
  * open();

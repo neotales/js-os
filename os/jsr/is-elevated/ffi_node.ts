@@ -5,7 +5,7 @@
  * bundlers never fail resolving this module) and native libraries open on
  * first use only.
  *
- * @module @neotales/is-elevated/ffi_node
+ * @module
  * @internal
  */
 

@@ -1,4 +1,9 @@
-/** Native Windows Credential Manager API. @module @neotales/win-cred/ffi */
+/**
+ * Native Windows Credential Manager API. Internal: not a public entrypoint.
+ *
+ * @module
+ * @internal
+ */
 
 import type { RawCredential, WinCredentials } from "./types.ts";
 import { WINDOWS } from "./types.ts";

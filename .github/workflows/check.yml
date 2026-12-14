@@ -76,6 +76,10 @@ jobs:
           vjs check:pins
           vjs check:libsecret-abi
           vjs check:readmes
+          vjs check:source-hygiene
+
+      - name: Typecheck JSR source graph
+        run: vjs test:types
 
       - name: Verify native VaelJS mode (no node compat/globals)
         shell: bash
@@ -84,10 +88,14 @@ jobs:
           vjs --no-node-compat --no-node-globals eng/scripts/sync-ende.vts --check
           vjs --no-node-compat --no-node-globals eng/scripts/check-packages.vts --check
           vjs --no-node-compat --no-node-globals eng/scripts/check-action-pins.vts
+          vjs --no-node-compat --no-node-globals ./eng/scripts/check-source-hygiene.vts
           vjs --no-node-compat --no-node-globals test eng/scripts/check-action-pins.test.vts eng/scripts/readme-runtime-tables.test.vts eng/scripts/libsecret-abi-gate.test.vts eng/release-preflight.test.vts
 
       - name: Test is-elevated with Bun
         run: vjs test:bun -- os/is-elevated
+
+      - name: Run async test lane
+        run: vjs test:async
 
       - name: Test is-elevated with Node
         run: vjs test:node -- os/is-elevated

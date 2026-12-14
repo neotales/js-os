@@ -1,7 +1,10 @@
 /**
  * Deno Security.framework FFI backend.
  *
- * @module @neotales/darwin-keychain
+ * Internal: not a public entrypoint; import `@neotales/darwin-keychain` instead.
+ *
+ * @module
+ * @internal
  */
 import { KeychainHandle, } from "./types.js";
 import { retaining } from "./retain.js";

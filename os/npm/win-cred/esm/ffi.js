@@ -1,4 +1,9 @@
-/** Native Windows Credential Manager API. @module @neotales/win-cred/ffi */
+/**
+ * Native Windows Credential Manager API. Internal: not a public entrypoint.
+ *
+ * @module
+ * @internal
+ */
 import { WINDOWS } from "./types.js";
 import { backend as bunBackend } from "./ffi_bun.js";
 import { backend as denoBackend } from "./ffi_deno.js";

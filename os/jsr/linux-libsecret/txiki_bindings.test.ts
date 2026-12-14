@@ -120,7 +120,7 @@ type Options = {
 
 function mockFfi(options: Options = {}) {
   const memory = new MockMemory();
-  const calls: { name: string; args: unknown[] }[] = [];
+  const calls: { name: string; args: unknown[]; snapshot: unknown[] }[] = [];
   const freedPasswords: bigint[] = [];
   const freedErrors: bigint[] = [];
   const unreffed: bigint[] = [];
@@ -154,7 +154,11 @@ function mockFfi(options: Options = {}) {
         equal(typeof args[index], "number", `${name} argument ${index} is a u32`);
       }
     }
-    calls.push({ name, args });
+    // Snapshot buffer arguments at call time: the backend wipes plaintext
+    // copies in a `finally` after the native call (H-8), so reading the live
+    // buffer later would only observe zeroes.
+    const snapshot = args.map((arg) => (arg instanceof Uint8Array ? arg.slice() : arg));
+    calls.push({ name, args, snapshot });
   }
 
   const symbols: Record<string, (...args: unknown[]) => unknown> = {
@@ -509,7 +513,8 @@ test("linux-libsecret txiki store and clear report the native boolean", (t) => {
     ),
     false,
   );
-  const storeArgs = mock.calls.find((call) => call.name === "secret_password_store_sync")!.args;
+  const storeCall = mock.calls.find((call) => call.name === "secret_password_store_sync")!;
+  const storeArgs = storeCall.snapshot;
   equal(mock.memory.string(mock.memory.bufferToPointer(storeArgs[1] as Uint8Array)), "default");
   equal(mock.memory.string(mock.memory.bufferToPointer(storeArgs[2] as Uint8Array)), "label");
   equal(mock.memory.string(mock.memory.bufferToPointer(storeArgs[3] as Uint8Array)), "password");

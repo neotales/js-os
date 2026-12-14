@@ -1,4 +1,9 @@
-/** Native macOS Keychain API. @module @neotales/darwin-keychain/ffi */
+/**
+ * Native macOS Keychain API. Internal: not a public entrypoint.
+ *
+ * @module
+ * @internal
+ */
 import { DARWIN, KeychainHandle as KeychainHandleValue } from "./types.js";
 import { backend as bunBackend } from "./ffi_bun.js";
 import { backend as denoBackend, Keychain as denoKeychain } from "./ffi_deno.js";

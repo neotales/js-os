@@ -5,7 +5,7 @@
  * txiki.js; its top-level loader runs at that point, never at package import
  * time in other runtimes.
  *
- * @module @neotales/is-elevated/ffi_txiki
+ * @module
  * @internal
  */
 

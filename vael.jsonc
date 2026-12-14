@@ -29,6 +29,10 @@
       "command": "vjs test eng/scripts/readme-runtime-tables.test.vts",
       "description": "Verify publishable READMEs use vertical runtime tables"
     },
+    "check:source-hygiene": {
+      "command": "vjs ./eng/scripts/check-source-hygiene.vts",
+      "description": "Verify os/jsr sources have no /ffi JSDoc subpaths, static vael: imports, or top-level await"
+    },
     "transpile": {
       "command": "deno run -A --no-lock --node-modules-dir=auto eng/scripts/transpile.ts",
       "description": "Regenerate os/npm twins from os/jsr sources"
@@ -40,6 +44,10 @@
     "test:bun": {
       "command": "bun eng/scripts/test-lane.ts bun",
       "description": "Run os test suites on Bun"
+    },
+    "test:async": {
+      "command": "bun eng/scripts/test-lane.ts async",
+      "description": "Run async test cases on Bun"
     },
     "test:node": {
       "command": "bun eng/scripts/test-lane.ts node",
@@ -87,7 +95,7 @@
     },
     "check": {
       "description": "Run standard os validation and core runtime gates",
-      "dependencies": ["check:ende", "check:packages", "check:pins", "check:libsecret-abi", "check:readmes", "test:types", "test:bun", "test:node", "test:deno", "test:vaeljs", "test:vaeljs-native", "test:vaeljs-lite", "test:vaeljs-lite-native"],
+      "dependencies": ["check:ende", "check:packages", "check:pins", "check:libsecret-abi", "check:readmes", "check:source-hygiene", "test:types", "test:async", "test:bun", "test:node", "test:deno", "test:vaeljs", "test:vaeljs-native", "test:vaeljs-lite", "test:vaeljs-lite-native"],
       "command": "echo 'js-os checks passed'"
     }
   }

@@ -15,8 +15,9 @@ are not publishable.
 Tasks live in `vael.jsonc`; `vjs tasks` lists them and `vjs <task>` runs one.
 
 - `vjs check` — the main gate: Ende/manifest drift (`check:ende`,
-  `check:packages`, `check:pins`, `check:libsecret-abi`, `check:readmes`), the
-  JSR typecheck, and the Bun/Node/Deno/VaelJS runtime lanes (compat, native,
+  `check:packages`, `check:pins`, `check:libsecret-abi`, `check:readmes`,
+  `check:source-hygiene`), the JSR typecheck (`test:types`), the async lane
+  (`test:async`), and the Bun/Node/Deno/VaelJS runtime lanes (compat, native,
   Lite, Lite-native).
 - `vjs bench` / `vjs bench:fast` — multi-runtime benchmarks over in-memory data;
   writes `.build/bench.json` and [`docs/benchmarks.md`](./docs/benchmarks.md).
@@ -35,6 +36,19 @@ registry. Release plumbing lives in `eng/release-preflight.vts`,
 publishing to the `production` environment); do not push tags, publish, or touch
 registry credentials without a separate task. New automation must use VaelJS;
 legacy Bun/Deno test and transpile tooling remains for now.
+
+### Formatting and linting
+
+This repository deliberately ships **no** `lint`/`fmt` task. There is no pinned
+formatter or linter dependency (the only dev dependency is Playwright), and
+adding `oxlint`/`oxfmt` here would mean a new toolchain pin plus a repo-wide
+reformat outside the scope of the security/release change that defined
+`vjs check`. In place of a style gate, `vjs check` runs `test:types`, the
+structural `check:source-hygiene` gate (removed `/ffi` doc subpaths, static
+`vael:` imports, top-level `await`), and every runtime lane; formatting is held
+by review convention. When a pinned `oxlint`/`oxfmt` toolchain is adopted, wire
+`fmt --check` and `lint` into `check` and `.github/workflows/check.yml`, and
+delete this exception.
 
 ## Documentation
 

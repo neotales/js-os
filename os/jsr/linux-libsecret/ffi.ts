@@ -1,4 +1,9 @@
-/** Native Linux libsecret API. @module @neotales/linux-libsecret/ffi */
+/**
+ * Native Linux libsecret API. Internal: not a public entrypoint.
+ *
+ * @module
+ * @internal
+ */
 
 import type {
   GCancellableHandle,
@@ -76,7 +81,7 @@ let backendPromise: Promise<LibsecretBindings> | undefined;
  *
  * @example
  * ```ts
- * import { isLinuxKeyringAvailable, Libsecret } from "@neotales/linux-libsecret/ffi";
+ * import { isLinuxKeyringAvailable, Libsecret } from "./ffi.ts";
  *
  * if (isLinuxKeyringAvailable()) {
  *   const schema = Libsecret.secretSchemaNew(

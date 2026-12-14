@@ -30,6 +30,17 @@ test("win-cred::target naming uses {service}/{account} (vael:win32/cred)", () =>
   equal(parseCredTargetName("plain").account, null);
 });
 
+test("win-cred::service rejects '/' so targets round-trip", () => {
+  const error = thrown(() => targetNameFor("my/service", "acct"));
+  ok(error instanceof TypeError);
+  equal((error as { code?: string }).code, "VAEL_WIN32_INVALID_TARGET");
+  ok(thrown(() => getSecretSync({ service: "my/service", account: "acct" })) instanceof TypeError);
+  // Account may contain '/': only the first separator delimits service.
+  const parsed = parseCredTargetName(targetNameFor("svc", "a/b"));
+  equal(parsed.service, "svc");
+  equal(parsed.account, "a/b");
+});
+
 test("win-cred::validation rejects NUL/empty before backend access", () => {
   ok(thrown(() => targetNameFor("svc\0", "acct")) instanceof TypeError);
   ok(thrown(() => targetNameFor("", "acct")) instanceof RangeError);

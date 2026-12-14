@@ -1,7 +1,7 @@
 /**
  * Implements native Windows elevation detection for Deno.
  *
- * @module @neotales/is-elevated/ffi_deno
+ * @module
  */
 let elevated;
 /**

@@ -85,6 +85,25 @@ jobs:
           set -euo pipefail
           vjs eng/release-preflight.vts --check-ref
 
+      - name: Typecheck JSR source graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:types; else deno check --no-lock os/jsr/test/typecheck.ts; fi
+
+      - name: Check source hygiene (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          vjs check:source-hygiene
+
+      - name: Run async test lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:async; else bun eng/scripts/test-lane.ts async; fi
+
       # This repo pins VaelJS archives for linux-amd64 (as in check.yml), so
       # non-Linux runners drive the same test-lane through Bun directly.
       - name: Test is-elevated with Bun

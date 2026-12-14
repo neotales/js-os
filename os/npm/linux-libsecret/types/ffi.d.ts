@@ -1,4 +1,9 @@
-/** Native Linux libsecret API. @module @neotales/linux-libsecret/ffi */
+/**
+ * Native Linux libsecret API. Internal: not a public entrypoint.
+ *
+ * @module
+ * @internal
+ */
 import type { GioApi, LibsecretApi, LibsecretBindings, SecretRecord } from "./types.js";
 import { LibsecretError } from "./errors.js";
 /**
@@ -11,7 +16,7 @@ import { LibsecretError } from "./errors.js";
  *
  * @example
  * ```ts
- * import { isLinuxKeyringAvailable, Libsecret } from "@neotales/linux-libsecret/ffi";
+ * import { isLinuxKeyringAvailable, Libsecret } from "./ffi.ts";
  *
  * if (isLinuxKeyringAvailable()) {
  *   const schema = Libsecret.secretSchemaNew(

@@ -21,7 +21,7 @@ runtime does not expose are shown as `—`, never estimated.
 | node | v26.15.0 |
 | deno | deno 2.9.9 (stable, release, x86_64-unknown-linux-gnu) |
 
-## Cold import (zero-TLA proof)
+## Cold import (import cost)
 
 Fresh process per rep; median of the reps, timing one dynamic `import()` of the
 package barrel (`os/npm/<pkg>/esm/mod.js`). Fast, flat numbers across packages

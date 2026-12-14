@@ -12,20 +12,7 @@
  */
 
 import type { DarwinKeychainBackend, SecretRecord } from "./types.ts";
-import { retaining } from "./retain.ts";
-
-let retainSink: readonly unknown[] = [];
-function retainAlive(owners: readonly unknown[]): void {
-  retainSink = owners;
-  let total = 0;
-  for (const owner of retainSink) {
-    if (owner instanceof Uint8Array) total += owner.byteLength;
-    else if (Array.isArray(owner)) total += owner.length;
-  }
-  if (total < 0) throw new Error("unreachable");
-}
-
-
+import { retainAlive, retaining } from "./retain.ts";
 /** An opened `tjs:ffi` library. */
 export interface TxikiLibrary {
   /** The resolved FFI entry points, keyed by symbol name. */

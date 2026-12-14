@@ -154,7 +154,7 @@ test("comparePlan enforces TOCTOU: identical plans and publish->skip pass", () =
   comparePlan(structuredClone(base), driftedToSkip);
 });
 
-test("comparePlan fails closed on integrity, identity, order, and reverse drift", () => {
+test("comparePlan fails closed on identity, order, and reverse drift (integrity is per-job)", () => {
   const base = {
     tag: "v0.1.0-alpha.1",
     version: "0.1.0-alpha.1",
@@ -168,26 +168,36 @@ test("comparePlan fails closed on integrity, identity, order, and reverse drift"
       },
     ],
   };
+  // Cross-job tarball bytes are not a safe invariant (pnpm pack gzip
+  // headers/timestamps can differ between CI jobs); npm verified-skip does
+  // the per-job sha512 check against the registry instead, so an integrity
+  // drift alone must NOT fail the plan comparison.
+  const integrityDrift = structuredClone(base);
+  integrityDrift.packages[0]!.integrity = "sha512-changed";
+  comparePlan(structuredClone(base), integrityDrift);
+
   const mutations: Array<(p: typeof base) => void> = [
-    (p) => { p.packages[0]!.integrity = "sha512-changed"; },
     (p) => { p.packages[0]!.name = "@neotales/other"; },
     (p) => { p.packages[0]!.version = "0.1.0-alpha.2"; },
     (p) => { p.packages[0]!.jsrDir = "os/jsr/other"; },
     (p) => { p.packages[0]!.npmDir = "os/npm/other"; },
     (p) => { p.order = ["other", "chars"]; },
     (p) => { p.tag = "v0.1.0-alpha.2"; p.version = "0.1.0-alpha.2"; },
+    // skip -> publish (version disappeared) must fail closed, not republish.
+    (p) => { p.packages[0]!.jsrAction = "skip-existing"; },
   ];
   for (const mutate of mutations) {
     const actual = structuredClone(base);
     mutate(actual);
-    assert.throws(() => comparePlan(structuredClone(base), actual));
+    if (actual.packages[0]!.jsrAction === "skip-existing") {
+      const expected = structuredClone(base);
+      expected.packages[0]!.jsrAction = "skip-existing";
+      expected.packages[0]!.npmAction = "verified-skip";
+      assert.throws(() => comparePlan(expected, structuredClone(base)));
+    } else {
+      assert.throws(() => comparePlan(structuredClone(base), actual));
+    }
   }
-  // Reverse drift: a version that preflight saw as skipped reappearing as
-  // publish must fail closed rather than republish.
-  const skipped = structuredClone(base);
-  skipped.packages[0]!.jsrAction = "skip-existing";
-  skipped.packages[0]!.npmAction = "verified-skip";
-  assert.throws(() => comparePlan(skipped, structuredClone(base)));
 });
 
 test("findExportViolations catches harness imports and escapes", () => {

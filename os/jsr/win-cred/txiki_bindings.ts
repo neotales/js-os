@@ -265,6 +265,7 @@ export function createTxikiBackend(ffi: TxikiFfiModule): {
         countBuffer,
         out,
       );
+      retainAlive([countBuffer, out, ...(filterBuffer === null ? [] : [filterBuffer])]);
       if (!success) {
         const code = libs.kernel32.symbols.GetLastError() as number;
         if (code === WIN_CRED_ERROR_NOT_FOUND) return [];

@@ -24,7 +24,7 @@ import type { RegistryBackend } from "./types.js";
  *
  * @example Usage
  * ```ts
- * import { open } from "@neotales/win-registry/ffi-bun";
+ * import { open } from "./bun_ffi.ts";
  *
  * open();
  * console.log("advapi32.dll is ready");
@@ -39,7 +39,7 @@ export declare function open(): void;
  *
  * @example Usage
  * ```ts
- * import { isOpened } from "@neotales/win-registry/ffi-bun";
+ * import { isOpened } from "./bun_ffi.ts";
  *
  * console.log(isOpened());
  * ```
@@ -52,7 +52,7 @@ export declare function isOpened(): boolean;
  *
  * @example Usage
  * ```ts
- * import { close } from "@neotales/win-registry/ffi-bun";
+ * import { close } from "./bun_ffi.ts";
  *
  * close();
  * ```
@@ -66,7 +66,7 @@ export declare function close(): void;
  *
  * @example Usage
  * ```ts
- * import { backend, close, open } from "@neotales/win-registry/ffi-bun";
+ * import { backend, close, open } from "./bun_ffi.ts";
  * import { HKEY_CURRENT_USER } from "@neotales/win-registry/types";
  *
  * open();

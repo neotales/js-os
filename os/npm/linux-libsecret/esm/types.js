@@ -1,4 +1,9 @@
-/** Shared Linux keyring types. @module @neotales/linux-libsecret/ffi */
+/**
+ * Shared Linux keyring types. Internal: not a public entrypoint.
+ *
+ * @module
+ * @internal
+ */
 var __classPrivateFieldSet = (this && this.__classPrivateFieldSet) || function (receiver, state, value, kind, f) {
     if (kind === "m") throw new TypeError("Private method is not writable");
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a setter");
@@ -19,7 +24,7 @@ var _SecretSchemaHandle_pointer, _SecretPasswordHandle_pointer, _SecretPasswordH
  *
  * @example
  * ```ts
- * import { Libsecret } from "@neotales/linux-libsecret/ffi";
+ * import { Libsecret } from "./ffi.ts";
  *
  * const schema = Libsecret.secretSchemaNew(
  *   "org.example.Secret",
@@ -40,7 +45,7 @@ export class SecretSchemaHandle {
      * @param pointer Native `SecretSchema` pointer.
      * @example
      * ```ts
-     * import { SecretSchemaHandle } from "@neotales/linux-libsecret/ffi";
+     * import { SecretSchemaHandle } from "./ffi.ts";
      *
      * declare const nativeSchema: unknown;
      * const schema = new SecretSchemaHandle("node", nativeSchema);
@@ -64,7 +69,7 @@ export class SecretSchemaHandle {
      * @returns The runtime-specific native `SecretSchema` pointer.
      * @example
      * ```ts
-     * import { Libsecret } from "@neotales/linux-libsecret/ffi";
+     * import { Libsecret } from "./ffi.ts";
      *
      * const schema = Libsecret.secretSchemaNew(
      *   "org.example.Secret",
@@ -100,7 +105,7 @@ export class SecretPasswordHandle {
      * @param text Password text copied from the native pointer.
      * @example
      * ```ts
-     * import { SecretPasswordHandle } from "@neotales/linux-libsecret/ffi";
+     * import { SecretPasswordHandle } from "./ffi.ts";
      *
      * declare const nativePassword: unknown;
      * const password = new SecretPasswordHandle("node", nativePassword, "secret");
@@ -128,7 +133,7 @@ export class SecretPasswordHandle {
      * @returns The password text copied from libsecret.
      * @example
      * ```ts
-     * import { Libsecret, LibsecretErrorHandle } from "@neotales/linux-libsecret/ffi";
+     * import { Libsecret, LibsecretErrorHandle } from "./ffi.ts";
      *
      * const schema = Libsecret.secretSchemaNew(
      *   "org.example.Secret",
@@ -179,7 +184,7 @@ export class SecretPasswordHandle {
      * @returns The runtime-specific native password pointer.
      * @example
      * ```ts
-     * import { Libsecret, LibsecretErrorHandle } from "@neotales/linux-libsecret/ffi";
+     * import { Libsecret, LibsecretErrorHandle } from "./ffi.ts";
      *
      * const schema = Libsecret.secretSchemaNew(
      *   "org.example.Secret",
@@ -228,7 +233,7 @@ export class GCancellableHandle {
      * @param pointer Native `GCancellable` pointer.
      * @example
      * ```ts
-     * import { GCancellableHandle } from "@neotales/linux-libsecret/ffi";
+     * import { GCancellableHandle } from "./ffi.ts";
      *
      * declare const nativeCancellable: unknown;
      * const cancellable = new GCancellableHandle("node", nativeCancellable);
@@ -252,7 +257,7 @@ export class GCancellableHandle {
      * @returns The runtime-specific native `GCancellable` pointer.
      * @example
      * ```ts
-     * import { Gio, isGioAvailable } from "@neotales/linux-libsecret/ffi";
+     * import { Gio, isGioAvailable } from "./ffi.ts";
      *
      * if (isGioAvailable()) {
      *   const cancellable = Gio.cancellableNew();
@@ -273,7 +278,7 @@ _GCancellableHandle_pointer = new WeakMap();
  *
  * @example
  * ```ts
- * import { LibsecretErrorHandle } from "@neotales/linux-libsecret/ffi";
+ * import { LibsecretErrorHandle } from "./ffi.ts";
  *
  * const errorOut = new LibsecretErrorHandle();
  * ```
@@ -285,7 +290,7 @@ export class LibsecretErrorHandle {
      * @returns The captured libsecret error, or `null` when the call did not report one.
      * @example
      * ```ts
-     * import { LibsecretErrorHandle } from "@neotales/linux-libsecret/ffi";
+     * import { LibsecretErrorHandle } from "./ffi.ts";
      *
      * const errorOut = new LibsecretErrorHandle();
      * const error = errorOut.error();
@@ -333,7 +338,7 @@ export function releaseGCancellable(handle, runtime) {
  * @returns `true` when the runtime is executing on Linux.
  * @example
  * ```ts
- * import { LINUX } from "@neotales/linux-libsecret/ffi";
+ * import { LINUX } from "./ffi.ts";
  *
  * if (LINUX) console.log("Linux runtime");
  * ```
