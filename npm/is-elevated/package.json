@@ -102,7 +102,7 @@
     "node": ">=22"
   },
   "optionalDependencies": {
-    "koffi": "^2.9.0"
+    "koffi": "^3.5.0"
   },
   "_generatedBy": "dnt@0.44.0"
 }
