@@ -13,10 +13,18 @@
 //          non-`void` return, `@throws` when the implementation throws
 //          (direct `throw`, a validator/helper it calls, or an `@throws`
 //          tag on the same-named source declaration), and a fenced
-//          `@example`;
+//          `@example` — with one exemption: getters (`get x()`) are exempt
+//          from `@throws` and `@example` (they still need a summary and
+//          `@returns` for a non-`void` return). Object-facade consts whose
+//          members are functions (e.g. `Registry`) likewise get only a
+//          summary + fenced `@example` at the const level; per-member docs
+//          live on the underlying implementation;
 //        - every `@example` block's `@neotales/...` imports must name an
 //          existing package, an existing `deno.json` subpath of that
-//          package, and symbols that subpath actually exports.
+//          package, and symbols that subpath actually exports; inside a
+//          single-runtime file (`vael.ts`, `bun.ts`, `deno.ts`, `node.ts`,
+//          `txiki.ts`) they must additionally import from that file's exact
+//          subpath (e.g. `@neotales/<pkg>/vael` in `vael.ts`).
 //
 // The validator helpers are exported pole-free functions so
 // `check-jsdoc.test.vts` can unit-test them without Deno or the sources.
@@ -176,6 +184,42 @@ export function exampleImportViolations(
           `${where}: @example imports { ${symbol} } from '${entry.specifier}' but that subpath does not export '${symbol}'`,
         );
       }
+    }
+  }
+  return violations;
+}
+
+/** Basenames of the single-runtime entrypoints whose `@example` imports are bound to their own subpath. */
+export const SINGLE_RUNTIME_BASENAMES = ["vael", "bun", "deno", "node", "txiki"] as const;
+
+/**
+ * Exact `@example` specifier required inside a single-runtime file, or
+ * `undefined` when `fileHint` is not one (`vael.ts`/`bun.ts`/`deno.ts`/
+ * `node.ts`/`txiki.ts`, optionally followed by `:line` / a symbol name).
+ * `pkgName` is the full package name, e.g. `@neotales/darwin-keychain`.
+ */
+export function singleRuntimeExampleSpecifier(fileHint: string, pkgName: string): string | undefined {
+  const match = fileHint.match(new RegExp(`(?:^|/)(${SINGLE_RUNTIME_BASENAMES.join("|")})\\.ts(?::\\d+)?(?:\\s|$)`));
+  return match === null ? undefined : `${pkgName}/${match[1]}`;
+}
+
+/**
+ * Violations for `@example` imports that do not use the exact specifier a
+ * single-runtime file requires (see `singleRuntimeExampleSpecifier`).
+ * Returns [] when `expectedSpecifier` is undefined (not a single-runtime file).
+ */
+export function exampleSubpathViolations(
+  imports: readonly ExampleImport[],
+  where: string,
+  expectedSpecifier: string | undefined,
+): string[] {
+  if (expectedSpecifier === undefined) return [];
+  const violations: string[] = [];
+  for (const entry of imports) {
+    if (entry.specifier !== expectedSpecifier) {
+      violations.push(
+        `${where}: @example imports '${entry.specifier}' but this single-runtime file must import from '${expectedSpecifier}'`,
+      );
     }
   }
   return violations;
@@ -614,6 +658,15 @@ export async function checkJsDocs(root: string): Promise<string[]> {
     const checkSummary = (where: string, jsDoc: JsDocLike | undefined) => {
       if (jsDocSummary(jsDoc) === "") report(`${where}: missing JSDoc summary`);
     };
+    const checkExampleImports = (text: string, where: string, fileHint: string) => {
+      const imports = extractExampleImports(text);
+      for (const violation of exampleImportViolations(imports, where, registry)) report(violation);
+      for (const violation of exampleSubpathViolations(
+        imports,
+        where,
+        singleRuntimeExampleSpecifier(fileHint, pkg.name),
+      )) report(violation);
+    };
     const checkCallables = (
       wherePrefix: string,
       callables: readonly DocCallable[],
@@ -625,11 +678,7 @@ export async function checkJsDocs(root: string): Promise<string[]> {
         if (name.startsWith("#") || callable.accessibility === "private") continue;
         const where = `${wherePrefix}.${name}`;
         checkSummary(where, callable.jsDoc);
-        for (const violation of exampleImportViolations(
-          extractExampleImports(exampleDocs(callable.jsDoc).join("\n")),
-          where,
-          registry,
-        )) report(violation);
+        checkExampleImports(exampleDocs(callable.jsDoc).join("\n"), where, wherePrefix);
         const fnDef = callable.functionDef;
         const isGetter = callable.kind === "getter";
         const violationsFound = callableViolations({
@@ -655,9 +704,7 @@ export async function checkJsDocs(root: string): Promise<string[]> {
         const file = relOf(url);
         for (const tag of node.module_doc?.tags ?? []) {
           if (tag.kind === "example") {
-            for (const violation of exampleImportViolations(extractExampleImports(tag.doc ?? ""), `${file} (module)`, registry)) {
-              report(violation);
-            }
+            checkExampleImports(tag.doc ?? "", `${file} (module)`, file);
           }
         }
         for (const symbol of node.symbols ?? []) {
@@ -666,11 +713,11 @@ export async function checkJsDocs(root: string): Promise<string[]> {
             const loc = decl.location !== undefined ? `${relOf(decl.location.filename)}:${decl.location.line}` : file;
             const where = `${loc} ${symbol.name}`;
             checkSummary(where, decl.jsDoc);
-            for (const violation of exampleImportViolations(
-              extractExampleImports((decl.jsDoc?.tags ?? []).filter((t) => t.kind === "example").map((t) => t.doc ?? "").join("\n")),
+            checkExampleImports(
+              (decl.jsDoc?.tags ?? []).filter((t) => t.kind === "example").map((t) => t.doc ?? "").join("\n"),
               where,
-              registry,
-            )) report(violation);
+              loc,
+            );
 
             if (decl.kind === "function") {
               const fnDef = decl.def?.functionDef;

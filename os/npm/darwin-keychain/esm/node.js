@@ -47,7 +47,7 @@ export const isAvailable = api.isAvailable;
  * @param options Optional keychain selection.
  * @returns A caller-owned `Uint8Array` copy, or `null` when the item does not exist. Wipe it with `bytes.fill(0)` when done.
  * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
- * @throws {RangeError} With `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
+ * @throws {RangeError} When `service` or `account` is empty, or with `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -65,7 +65,7 @@ export const getSecret = api.getSecret;
  * @param options Optional keychain selection.
  * @returns A caller-owned `Uint8Array` copy, or `null` when missing. Wipe it with `bytes.fill(0)` when done.
  * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
- * @throws {RangeError} With `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
+ * @throws {RangeError} When `service` or `account` is empty, or with `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -83,6 +83,7 @@ export const getSecretSync = api.getSecretSync;
  * @param options Optional keychain selection.
  * @returns The decoded secret, or `null` when it does not exist.
  * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or with `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -100,6 +101,7 @@ export const getSecretString = api.getSecretString;
  * @param options Optional keychain selection.
  * @returns The decoded secret, or `null` when it does not exist.
  * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or with `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -117,7 +119,7 @@ export const getSecretStringSync = api.getSecretStringSync;
  * @param secret The secret as a string (UTF-8 encoded) or bytes.
  * @param options Optional keychain selection.
  * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
- * @throws {RangeError} With `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
+ * @throws {RangeError} When `service` or `account` is empty, or with `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -135,7 +137,7 @@ export const saveSecret = api.saveSecret;
  * @param secret The secret as a string (UTF-8 encoded) or bytes.
  * @param options Optional keychain selection.
  * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
- * @throws {RangeError} With `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
+ * @throws {RangeError} When `service` or `account` is empty, or with `.code` `"VAEL_DARWIN_LIMIT_EXCEEDED"` when a secret exceeds the 1 MiB limit.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -153,6 +155,7 @@ export const saveSecretSync = api.saveSecretSync;
  * @param options Optional keychain selection.
  * @returns `true` when an item was removed, `false` when none existed.
  * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -170,6 +173,7 @@ export const removeSecret = api.removeSecret;
  * @param options Optional keychain selection.
  * @returns `true` when an item was removed, `false` when none existed.
  * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -186,6 +190,7 @@ export const removeSecretSync = api.removeSecretSync;
  * @param options Optional keychain selection.
  * @returns Metadata-only items; secret bytes are never exposed.
  * @throws {TypeError} When `service` or option values are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` is empty.
  * @throws {KeychainError} With `.code` `"VAEL_DARWIN_UNAVAILABLE"` when listing every item on an FFI runtime (pass a service), or a `VAEL_DARWIN_*` code when enumeration fails.
  * @example
  * ```ts
@@ -203,6 +208,7 @@ export const listSecrets = api.listSecrets;
  * @param options Optional keychain selection.
  * @returns Metadata-only items; secret bytes are never exposed.
  * @throws {TypeError} When `service` or option values are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` is empty.
  * @throws {KeychainError} With `.code` `"VAEL_DARWIN_UNAVAILABLE"` when listing every item on an FFI runtime (pass a service), or a `VAEL_DARWIN_*` code when enumeration fails.
  * @example
  * ```ts
@@ -219,7 +225,8 @@ export const listSecretsSync = api.listSecretsSync;
  * @param service The service attribute to filter by.
  * @param options Optional keychain selection.
  * @returns The account attributes found for the service.
- * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
+ * @throws {TypeError} When `service` or option values are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` is empty.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts
@@ -235,7 +242,8 @@ export const listAccounts = api.listAccounts;
  * @param service The service attribute to filter by.
  * @param options Optional keychain selection.
  * @returns The account attributes found for the service.
- * @throws {TypeError} When `service`, `account`, or option values are not strings or contain NUL characters.
+ * @throws {TypeError} When `service` or option values are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` is empty.
  * @throws {KeychainError} With a `VAEL_DARWIN_*` code for real backend failures.
  * @example
  * ```ts

@@ -177,8 +177,8 @@ export declare const removeSecretSync: (service: string, account: string) => boo
  *
  * @param service Optional service attribute to filter by.
  * @returns Metadata-only entries; no secret bytes are read or returned.
- * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
- * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {TypeError} When `service` is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` is empty.
  * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
  * @example
  * ```ts
@@ -194,8 +194,8 @@ export declare const listSecrets: (service?: string) => Promise<LibsecretEntry[]
  *
  * @param service Optional service attribute to filter by.
  * @returns Metadata-only entries; no secret bytes are read or returned.
- * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
- * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {TypeError} When `service` is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` is empty.
  * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
  * @example
  * ```ts
@@ -211,8 +211,8 @@ export declare const listSecretsSync: (service?: string) => LibsecretEntry[];
  *
  * @param service The service attribute to filter by.
  * @returns The account attributes found for the service.
- * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
- * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {TypeError} When `service` is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` is empty.
  * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
  * @example
  * ```ts
@@ -227,8 +227,8 @@ export declare const listAccounts: (service: string) => Promise<string[]>;
  *
  * @param service The service attribute to filter by.
  * @returns The account attributes found for the service.
- * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
- * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {TypeError} When `service` is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` is empty.
  * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
  * @example
  * ```ts

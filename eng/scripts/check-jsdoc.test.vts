@@ -6,7 +6,9 @@ import {
   collectFunctionBodies,
   collectPackageBodies,
   exampleImportViolations,
+  exampleSubpathViolations,
   extractExampleImports,
+  singleRuntimeExampleSpecifier,
 } from "./check-jsdoc.vts";
 
 const registry = new Map<string, Map<string, Set<string>>>([
@@ -146,6 +148,61 @@ test("exampleImportViolations rejects unknown package, subpath and symbol", () =
     registry,
   );
   assert.strictEquals(wrongSubpathSymbol[0]?.includes("does not export 'stringToWide'"), true);
+});
+
+test("singleRuntimeExampleSpecifier binds only single-runtime files to their exact subpath", () => {
+  assert.strictEquals(
+    singleRuntimeExampleSpecifier("os/jsr/darwin-keychain/vael.ts:42", "@neotales/darwin-keychain"),
+    "@neotales/darwin-keychain/vael",
+  );
+  assert.strictEquals(
+    singleRuntimeExampleSpecifier("os/jsr/win-registry/node.ts", "@neotales/win-registry"),
+    "@neotales/win-registry/node",
+  );
+  assert.strictEquals(
+    singleRuntimeExampleSpecifier("/abs/os/jsr/win-registry/txiki.ts RegistryKey", "@neotales/win-registry"),
+    "@neotales/win-registry/txiki",
+  );
+  for (const hint of [
+    "os/jsr/darwin-keychain/vault.ts:1",
+    "os/jsr/darwin-keychain/mod.ts",
+    "os/jsr/win-registry/registry.ts:1",
+    "os/jsr/win-registry/types.ts",
+    "os/jsr/win-registry/registry_core.ts",
+  ]) {
+    assert.strictEquals(singleRuntimeExampleSpecifier(hint, "@neotales/darwin-keychain"), undefined);
+  }
+});
+
+test("exampleSubpathViolations rejects bare/other-subpath imports in single-runtime files", () => {
+  const expected = singleRuntimeExampleSpecifier("os/jsr/darwin-keychain/vael.ts", "@neotales/darwin-keychain");
+  const ok = exampleSubpathViolations(
+    extractExampleImports("import { getSecret } from \"@neotales/darwin-keychain/vael\";"),
+    "vael.ts getSecret",
+    expected,
+  );
+  assert.strictEquals(JSON.stringify(ok), "[]");
+  const bare = exampleSubpathViolations(
+    extractExampleImports("import { getSecret } from \"@neotales/darwin-keychain\";"),
+    "vael.ts getSecret",
+    expected,
+  );
+  assert.strictEquals(bare.length, 1);
+  assert.strictEquals(bare[0]?.includes("must import from '@neotales/darwin-keychain/vael'"), true);
+  const otherRuntime = exampleSubpathViolations(
+    extractExampleImports("import { getSecret } from \"@neotales/darwin-keychain/bun\";"),
+    "vael.ts getSecret",
+    expected,
+  );
+  assert.strictEquals(otherRuntime.length, 1);
+  assert.strictEquals(otherRuntime[0]?.includes("'@neotales/darwin-keychain/bun'"), true);
+  // Non-single-runtime files are unbound.
+  const unbound = exampleSubpathViolations(
+    extractExampleImports("import { getSecret } from \"@neotales/darwin-keychain\";"),
+    "vault.ts getSecret",
+    singleRuntimeExampleSpecifier("os/jsr/darwin-keychain/vault.ts", "@neotales/darwin-keychain"),
+  );
+  assert.strictEquals(JSON.stringify(unbound), "[]");
 });
 
 test("throw analysis propagates through validator callees", () => {

@@ -19,7 +19,7 @@ export { RegistryError } from "./registry_error.js";
  * @param subkey Subkey path relative to `root`.
  * @param options Optional access rights preset and registry view.
  * @returns The opened key plus whether it was newly created.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -38,7 +38,7 @@ export declare const createKey: (root: RootKeyName, subkey: string, options?: Op
  * @param subkey Subkey path relative to `root`.
  * @param options Optional access rights preset and registry view.
  * @returns The opened key plus whether it was newly created.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -57,7 +57,7 @@ export declare const createKeySync: (root: RootKeyName, subkey: string, options?
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns `true` when a key was deleted, `false` when absent.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -74,7 +74,7 @@ export declare const deleteKey: (root: RootKeyName, subkey: string, options?: Re
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns `true` when a key was deleted, `false` when absent.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -91,7 +91,7 @@ export declare const deleteKeySync: (root: RootKeyName, subkey: string, options?
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns `true` when a key tree was deleted, `false` when absent.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With `.code` `"VAEL_WIN32_INVALID_ARGUMENT"` for a predefined root, or a `VAEL_WIN32_*` code on backend failures.
  * @example
  * ```ts
@@ -108,7 +108,7 @@ export declare const deleteTree: (root: RootKeyName, subkey: string, options?: R
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns `true` when a key tree was deleted, `false` when absent.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With `.code` `"VAEL_WIN32_INVALID_ARGUMENT"` for a predefined root, or a `VAEL_WIN32_*` code on backend failures.
  * @example
  * ```ts
@@ -225,7 +225,7 @@ export declare const isRegistryAvailable: () => boolean;
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns The immediate subkey names.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -242,7 +242,7 @@ export declare const listKeys: (root: RootKeyName, subkey: string, options?: Reg
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns The immediate subkey names.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -259,7 +259,7 @@ export declare const listKeysSync: (root: RootKeyName, subkey: string, options?:
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns The named typed values stored under `subkey`.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -276,7 +276,7 @@ export declare const listValues: (root: RootKeyName, subkey: string, options?: R
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns The named typed values stored under `subkey`.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -293,7 +293,7 @@ export declare const listValuesSync: (root: RootKeyName, subkey: string, options
  * @param subkey Subkey path relative to `root`.
  * @param options Optional access rights preset and registry view.
  * @returns The opened key; close it (or use `using`) when done.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With `.code` `"VAEL_WIN32_NOT_FOUND"` when the key does not exist, or another `VAEL_WIN32_*` code on backend failures.
  * @example
  * ```ts
@@ -311,7 +311,7 @@ export declare const openKey: (root: RootKeyName, subkey: string, options?: Open
  * @param subkey Subkey path relative to `root`.
  * @param options Optional access rights preset and registry view.
  * @returns The opened key; close it (or use `using`) when done.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With `.code` `"VAEL_WIN32_NOT_FOUND"` when the key does not exist, or another `VAEL_WIN32_*` code on backend failures.
  * @example
  * ```ts
@@ -366,6 +366,7 @@ export { RegistryKey } from "./registry_core.js";
  * @param value The typed value to write (`{ type, value }`).
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RangeError} When a `dword` value is not an integer in `0..0xFFFFFFFF`, or a `qword` value is not a bigint in `0n..0xFFFFFFFFFFFFFFFFn`.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -384,6 +385,7 @@ export declare const setValue: (root: RootKeyName, subkey: string, name: string 
  * @param value The typed value to write (`{ type, value }`).
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RangeError} When a `dword` value is not an integer in `0..0xFFFFFFFF`, or a `qword` value is not a bigint in `0n..0xFFFFFFFFFFFFFFFFn`.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -400,7 +402,7 @@ export declare const setValueSync: (root: RootKeyName, subkey: string, name: str
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns Key statistics for `subkey`.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts
@@ -417,7 +419,7 @@ export declare const statKey: (root: RootKeyName, subkey: string, options?: Regi
  * @param subkey Subkey path relative to `root`.
  * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
  * @returns Key statistics for `subkey`.
- * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {TypeError} When `root` or `subkey` is not a string or contains a NUL character.
  * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
  * @example
  * ```ts

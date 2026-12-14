@@ -242,8 +242,8 @@ export const removeSecretSync = api.removeSecretSync;
  *
  * @param service Optional service attribute to filter by.
  * @returns Metadata-only entries; no secret bytes are read or returned.
- * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
- * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {TypeError} When `service` is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` is empty.
  * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
  * @example
  * ```ts
@@ -259,8 +259,8 @@ export const listSecrets = api.listSecrets;
  *
  * @param service Optional service attribute to filter by.
  * @returns Metadata-only entries; no secret bytes are read or returned.
- * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
- * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {TypeError} When `service` is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` is empty.
  * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
  * @example
  * ```ts
@@ -276,8 +276,8 @@ export const listSecretsSync = api.listSecretsSync;
  *
  * @param service The service attribute to filter by.
  * @returns The account attributes found for the service.
- * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
- * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {TypeError} When `service` is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` is empty.
  * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
  * @example
  * ```ts
@@ -292,8 +292,8 @@ export const listAccounts = api.listAccounts;
  *
  * @param service The service attribute to filter by.
  * @returns The account attributes found for the service.
- * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
- * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {TypeError} When `service` is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` is empty.
  * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
  * @example
  * ```ts
