@@ -2,7 +2,7 @@
  * Portable, zero-dependency benchmark core for the five OS packages.
  *
  * Runs unchanged on vjs, vjs-lite, bun, node, and deno. It imports the
- * transpiled twins under `os/npm/<pkg>/esm/` (never the JSR TypeScript
+ * transpiled twins under `npm/<pkg>/esm/` (never the JSR TypeScript
  * sources and never registry names), so every runtime benchmarks the exact
  * same generated code with no loader, bundler, or transpile step.
  *
@@ -55,11 +55,11 @@ interface CaseResult {
 
 const PACKAGES = ["darwin-keychain", "is-elevated", "linux-libsecret", "win-cred", "win-registry"] as const;
 const PKG_MOD: Record<string, string> = {
-  "darwin-keychain": "../os/npm/darwin-keychain/esm/mod.js",
-  "is-elevated": "../os/npm/is-elevated/esm/mod.js",
-  "linux-libsecret": "../os/npm/linux-libsecret/esm/mod.js",
-  "win-cred": "../os/npm/win-cred/esm/mod.js",
-  "win-registry": "../os/npm/win-registry/esm/mod.js",
+  "darwin-keychain": "../npm/darwin-keychain/esm/mod.js",
+  "is-elevated": "../npm/is-elevated/esm/mod.js",
+  "linux-libsecret": "../npm/linux-libsecret/esm/mod.js",
+  "win-cred": "../npm/win-cred/esm/mod.js",
+  "win-registry": "../npm/win-registry/esm/mod.js",
 };
 
 /**
@@ -311,9 +311,9 @@ async function buildCases(): Promise<CaseDef[]> {
 
   // ---- win-registry ----
   const wrMod = await importMod(PKG_MOD["win-registry"]);
-  const wrBinary = await importMod("../os/npm/win-registry/esm/binary.js");
-  const wrTypes = await importMod("../os/npm/win-registry/esm/types.js");
-  const wrQuery = await importMod("../os/npm/win-registry/esm/query_value.js");
+  const wrBinary = await importMod("../npm/win-registry/esm/binary.js");
+  const wrTypes = await importMod("../npm/win-registry/esm/types.js");
+  const wrQuery = await importMod("../npm/win-registry/esm/query_value.js");
   const parseRegistryPath = wrMod.parseRegistryPath as (p: string) => unknown;
   const wrStringToWide = wrTypes.stringToWide as (s: string) => Uint8Array;
   const wrWideToString = wrTypes.wideToString as (b: Uint8Array) => string;
@@ -355,7 +355,7 @@ async function buildCases(): Promise<CaseDef[]> {
 
   // ---- win-cred (pure formatting/encoding; safe on any host) ----
   const wcMod = await importMod(PKG_MOD["win-cred"]);
-  const wcTypes = await importMod("../os/npm/win-cred/esm/types.js");
+  const wcTypes = await importMod("../npm/win-cred/esm/types.js");
   const targetNameFor = wcMod.targetNameFor as (s: string, a: string) => string;
   const parseCredTargetName = wcMod.parseCredTargetName as (t: string) => unknown;
   const wcStringToWide = wcTypes.stringToWide as (s: string) => Uint8Array;
@@ -369,8 +369,8 @@ async function buildCases(): Promise<CaseDef[]> {
   add("win-cred", "utf16le-decode", credWide.length, () => wcWideToString(credWide));
 
   // ---- linux-libsecret (ABI + UTF-8 helpers; no backend/store access) ----
-  const llAbi = await importMod("../os/npm/linux-libsecret/esm/abi.js");
-  const llEnc = await importMod("../os/npm/linux-libsecret/esm/encoding.js");
+  const llAbi = await importMod("../npm/linux-libsecret/esm/abi.js");
+  const llEnc = await importMod("../npm/linux-libsecret/esm/encoding.js");
   const requireLibsecretAbi = llAbi.requireLibsecretAbi as (w: number, e: string) => unknown;
   const detectPointerWidth = llAbi.detectPointerWidth as () => unknown;
   const detectEndianness = llAbi.detectEndianness as () => unknown;
@@ -396,8 +396,8 @@ async function buildCases(): Promise<CaseDef[]> {
 
   // ---- darwin-keychain (retain/validate/probe; no store access) ----
   const dkMod = await importMod(PKG_MOD["darwin-keychain"]);
-  const dkRetain = await importMod("../os/npm/darwin-keychain/esm/retain.js");
-  const dkTypes = await importMod("../os/npm/darwin-keychain/esm/types.js");
+  const dkRetain = await importMod("../npm/darwin-keychain/esm/retain.js");
+  const dkTypes = await importMod("../npm/darwin-keychain/esm/types.js");
   const dkAvailable = dkMod.isAvailable as () => unknown;
   const dkGetSecretSync = dkMod.getSecretSync as (s: string, a: string) => unknown;
   const retainAlive = dkRetain.retainAlive as (owners: unknown[]) => void;

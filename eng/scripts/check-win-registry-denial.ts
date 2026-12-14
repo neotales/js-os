@@ -6,7 +6,7 @@ import {
   isRegistryAvailable,
   Registry,
   RegistryError,
-} from "../../os/jsr/win-registry/mod.ts";
+} from "../../jsr/win-registry/mod.ts";
 
 if (Deno.build.os !== "windows") {
   console.log("not run: Windows-only win-registry denial probe");

@@ -41,11 +41,11 @@ const CONDITIONAL_EXPORT_KEYS = ["vael", "bun", "deno", "node", "import", "defau
 const failures: string[] = [];
 const pendingWrites = new Map<string, string>();
 
-assertDirectories(join(root, "os/jsr"), [...publicPackages, "assert", "test"], "os/jsr");
-assertDirectories(join(root, "os/npm"), publicPackages, "os/npm");
+assertDirectories(join(root, "jsr"), [...publicPackages, "assert", "test"], "jsr");
+assertDirectories(join(root, "npm"), publicPackages, "npm");
 for (const name of publicPackages) {
-  const sourcePath = join(root, `os/jsr/${name}/deno.json`);
-  const twinPath = join(root, `os/npm/${name}/package.json`);
+  const sourcePath = join(root, `jsr/${name}/deno.json`);
+  const twinPath = join(root, `npm/${name}/package.json`);
   const source = JSON.parse(readTextFileSync(sourcePath)) as Record<string, unknown>;
   const twin = JSON.parse(readTextFileSync(twinPath)) as Record<string, unknown>;
   const version = source.version;
@@ -55,16 +55,16 @@ for (const name of publicPackages) {
   update(source, sourcePath, "repository", {
     type: "git",
     url: repositoryUrl,
-    directory: `os/jsr/${name}`,
+    directory: `jsr/${name}`,
   }, `${name} source`);
   update(twin, twinPath, "name", `@neotales/${name}`, `${name} npm twin`);
   if (typeof version === "string") update(twin, twinPath, "version", version, `${name} npm twin`);
   update(twin, twinPath, "repository", {
     type: "git",
     url: repositoryUrl,
-    directory: `os/npm/${name}`,
+    directory: `npm/${name}`,
   }, `${name} npm twin`);
-  verifyConditionalExports(twin, join(root, `os/npm/${name}`), name);
+  verifyConditionalExports(twin, join(root, `npm/${name}`), name);
 }
 
 if (failures.length) throw new Error(failures.join("\n"));

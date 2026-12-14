@@ -1,6 +1,6 @@
 // Static JSDoc completeness gate for the five public OS packages.
 //
-// For every package under `os/jsr` this gate:
+// For every package under `jsr` this gate:
 //   1. runs `deno doc --lint` over every exported entrypoint listed in the
 //      package `deno.json` and fails on a non-zero exit;
 //   2. runs `deno doc --json` per entrypoint and inspects every exported
@@ -563,7 +563,7 @@ interface PackageInfo {
 }
 
 function readPackage(root: string, short: string): PackageInfo {
-  const dir = join(root, "os/jsr", short);
+  const dir = join(root, "jsr", short);
   const manifest = JSON.parse(readTextFileSync(join(dir, "deno.json"))) as {
     name: string;
     version?: string;
@@ -571,7 +571,7 @@ function readPackage(root: string, short: string): PackageInfo {
   };
   const entrypoints = Object.entries(manifest.exports ?? {}).map(([subpath, rel]) => ({
     subpath,
-    relFile: `os/jsr/${short}/${rel.replace(/^\.\//, "")}`,
+    relFile: `jsr/${short}/${rel.replace(/^\.\//, "")}`,
     absFile: join(dir, rel),
   }));
   const sources = new Map<string, string>();

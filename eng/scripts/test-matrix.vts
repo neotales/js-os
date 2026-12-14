@@ -20,7 +20,7 @@ const bunExecutable = get("TEST_BUN_BIN") ?? "bun";
 const manifest = JSON.parse(readTextFileSync("package.json")) as { name?: string };
 const area = manifest.name?.match(/^@neotales\/js-(.+)$/)?.[1];
 if (!area || !["std", "os", "crypto"].includes(area)) throw new Error("package.json name must be @neotales/js-std, @neotales/js-os, or @neotales/js-crypto");
-const packageRoot = area === "crypto" ? "jsr" : `${area}/jsr`;
+const packageRoot = area === "crypto" || area === "os" ? "jsr" : `${area}/jsr`;
 const dirs = [...readdirSync(packageRoot)];
 const discovered: string[] = [];
 for (const entry of dirs) {
@@ -41,9 +41,10 @@ const results: { lane: string; package: string; status: string; output: string }
 
 for (const pkg of packages) {
   for (const lane of lanes) {
+    const selectionLabel = area === "os" ? pkg : `${area}/${pkg}`;
     const args = lane === "bun"
-      ? ["run", "test", "--", `${area}/${pkg}`]
-      : ["run", `test:${lane}`, "--", `${area}/${pkg}`];
+      ? ["run", "test", "--", selectionLabel]
+      : ["run", `test:${lane}`, "--", selectionLabel];
     let output = "";
     let status = "failed";
     try {

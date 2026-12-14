@@ -6,14 +6,14 @@ import test, { run } from "vael:test";
 const root = join(import.meta.dirname, "../..");
 
 function modules(): string[] {
-  return [...readdirSync(join(root, "os/jsr"))]
+  return [...readdirSync(join(root, "jsr"))]
     .filter((entry) => entry.isDirectory)
     .map((entry) => entry.name);
 }
 
 test("publishable module READMEs use vertical runtime tables", () => {
   for (const name of modules()) {
-    const dir = join(root, "os/jsr", name);
+    const dir = join(root, "jsr", name);
     const metadata = JSON.parse(readTextFileSync(join(dir, "deno.json"))) as {
       publish?: boolean | { include?: boolean };
     };

@@ -31,7 +31,7 @@
     },
     "check:source-hygiene": {
       "command": "vjs ./eng/scripts/check-source-hygiene.vts",
-      "description": "Verify os/jsr sources have no /ffi JSDoc subpaths, static vael: imports, or top-level await"
+      "description": "Verify jsr sources have no /ffi JSDoc subpaths, static vael: imports, or top-level await"
     },
     "check:jsdoc": {
       "command": "vjs eng/scripts/check-jsdoc.vts",
@@ -39,10 +39,10 @@
     },
     "transpile": {
       "command": "deno run -A --no-lock --node-modules-dir=auto eng/scripts/transpile.ts",
-      "description": "Regenerate os/npm twins from os/jsr sources"
+      "description": "Regenerate npm twins from jsr sources"
     },
     "test:types": {
-      "command": "deno check --no-lock os/jsr/test/typecheck.ts",
+      "command": "deno check --no-lock jsr/test/typecheck.ts",
       "description": "Typecheck JSR source graph"
     },
     "test:bun": {

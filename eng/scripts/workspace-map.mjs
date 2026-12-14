@@ -14,9 +14,8 @@ export function satelliteRoot() {
 
 export function loadWorkspace(root) {
   const members = new Map();
-  for (const area of readdirSync(root)) {
-    const jsr = join(root, area, "jsr");
-    if (!isDir(jsr)) continue;
+  const jsr = join(root, "jsr");
+  if (isDir(jsr)) {
     for (const name of readdirSync(jsr)) {
       const dir = join(jsr, name);
       const manifest = join(dir, "deno.json");

@@ -11,13 +11,12 @@ try { rmSync(root, { recursive: true }); } catch { /* first run */ }
 ensureDirSync(`${root}/bin`);
 ensureDirSync(`${root}/jsr/fixture`);
 ensureDirSync(`${root}/std/jsr/fixture`);
-ensureDirSync(`${root}/os/jsr/fixture`);
 writeTextFileSync(`${root}/bin/bun`, readTextFileSync("tests/fixtures/matrix-bun"));
 const chmod = await cmd("chmod", ["+x", `${root}/bin/bun`]).output();
 if (!chmod.success) throw new Error("could not make fake bun executable");
 for (const area of ["crypto", "std", "os"]) {
   writeTextFileSync(`${root}/package.json`, JSON.stringify({ name: `@neotales/js-${area}` }));
-  writeTextFileSync(`${root}/${area === "crypto" ? "jsr" : `${area}/jsr`}/fixture/deno.json`, JSON.stringify({ name: "@fixture/fixture" }));
+  writeTextFileSync(`${root}/${area === "crypto" || area === "os" ? "jsr" : `${area}/jsr`}/fixture/deno.json`, JSON.stringify({ name: "@fixture/fixture" }));
 }
 
 async function run(area: string, fixtureCase: string, expected: string, succeeds: boolean): Promise<void> {
@@ -55,7 +54,7 @@ for (const area of ["crypto", "std", "os"]) {
   await run(area, "zero", area === "crypto" ? "missing completion" : "all skipped", false);
   await run(area, area === "crypto" ? "missing" : "skips", area === "crypto" ? "missing completion" : "passed with skips", area !== "crypto");
 }
-writeTextFileSync(`${root}/os/jsr/fixture/deno.json`, "{malformed");
+writeTextFileSync(`${root}/jsr/fixture/deno.json`, "{malformed");
 const malformed = await cmd(vjs, [script]).cwd(root).timeout(10_000).output();
 if (malformed.success || !`${malformed.text()}${malformed.errorText()}`.includes("SyntaxError")) {
   throw new Error("malformed discovered package manifest was not rejected");

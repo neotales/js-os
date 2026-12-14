@@ -46,11 +46,11 @@ test("topoOrder respects dependencies with alphabetical tie-break", () => {
 });
 
 test("isTestFilePath detects test and harness files", () => {
-  for (const p of ["os/jsr/x/mod.test.ts", "a/b_spec.ts", "a/x.test.mjs", "pkg/test/run.ts", "pkg/test/main.ts"]) {
+  for (const p of ["jsr/x/mod.test.ts", "a/b_spec.ts", "a/x.test.mjs", "pkg/test/run.ts", "pkg/test/main.ts"]) {
     assert.strictEquals(isTestFilePath(p), true, p);
   }
-  assert.strictEquals(isTestFilePath("os/jsr/x/mod.ts"), false);
-  assert.strictEquals(isTestFilePath("os/jsr/x/testdata.ts"), false);
+  assert.strictEquals(isTestFilePath("jsr/x/mod.ts"), false);
+  assert.strictEquals(isTestFilePath("jsr/x/testdata.ts"), false);
 });
 
 test("missingExcludes accepts the manifest globs in this repo", () => {
@@ -61,7 +61,7 @@ test("missingExcludes accepts the manifest globs in this repo", () => {
 });
 
 test("parseDryRunFiles extracts file URLs", () => {
-  const files = parseDryRunFiles("Success Dry run\nfile:///repo/os/jsr/x/mod.ts\nfile:///repo/os/jsr/x/README.md extra\n");
+  const files = parseDryRunFiles("Success Dry run\nfile:///repo/jsr/x/mod.ts\nfile:///repo/jsr/x/README.md extra\n");
   assert.strictEquals(files.length, 2);
   assert.strictEquals(parseDryRunFiles("no files here").length, 0);
 });
@@ -114,8 +114,8 @@ test("classifyNpmMeta requires matching integrity for verified-skip", () => {
 
 test("buildPlan builds a topological, version-aligned plan", () => {
   const packages = [
-    { short: "b", name: "@neotales/b", version: "0.1.0-alpha.1", jsrDir: "os/jsr/b", npmDir: "os/npm/b", internalDeps: ["a"] },
-    { short: "a", name: "@neotales/a", version: "0.1.0-alpha.1", jsrDir: "os/jsr/a", npmDir: "os/npm/a", internalDeps: [] },
+    { short: "b", name: "@neotales/b", version: "0.1.0-alpha.1", jsrDir: "jsr/b", npmDir: "npm/b", internalDeps: ["a"] },
+    { short: "a", name: "@neotales/a", version: "0.1.0-alpha.1", jsrDir: "jsr/a", npmDir: "npm/a", internalDeps: [] },
   ];
   const plan = buildPlan("v0.1.0-alpha.1", packages, new Map());
   assert.strictEquals(plan.order.join(","), "a,b");
@@ -134,12 +134,12 @@ test("comparePlan enforces TOCTOU: identical plans and publish->skip pass", () =
     packages: [
       {
         name: "@neotales/chars", short: "chars", version: "0.1.0-alpha.1",
-        jsrDir: "os/jsr/chars", npmDir: "os/npm/chars",
+        jsrDir: "jsr/chars", npmDir: "npm/chars",
         jsrAction: "publish", npmAction: "publish", integrity: "sha512-aaa",
       },
       {
         name: "@neotales/args", short: "args", version: "0.1.0-alpha.1",
-        jsrDir: "os/jsr/args", npmDir: "os/npm/args",
+        jsrDir: "jsr/args", npmDir: "npm/args",
         jsrAction: "skip-existing", npmAction: "verified-skip", integrity: "sha512-bbb",
       },
     ],
@@ -163,7 +163,7 @@ test("comparePlan fails closed on identity, order, and reverse drift (integrity 
     packages: [
       {
         name: "@neotales/chars", short: "chars", version: "0.1.0-alpha.1",
-        jsrDir: "os/jsr/chars", npmDir: "os/npm/chars",
+        jsrDir: "jsr/chars", npmDir: "npm/chars",
         jsrAction: "publish", npmAction: "publish", integrity: "sha512-aaa",
       },
     ],
@@ -179,8 +179,8 @@ test("comparePlan fails closed on identity, order, and reverse drift (integrity 
   const mutations: Array<(p: typeof base) => void> = [
     (p) => { p.packages[0]!.name = "@neotales/other"; },
     (p) => { p.packages[0]!.version = "0.1.0-alpha.2"; },
-    (p) => { p.packages[0]!.jsrDir = "os/jsr/other"; },
-    (p) => { p.packages[0]!.npmDir = "os/npm/other"; },
+    (p) => { p.packages[0]!.jsrDir = "jsr/other"; },
+    (p) => { p.packages[0]!.npmDir = "npm/other"; },
     (p) => { p.order = ["other", "chars"]; },
     (p) => { p.tag = "v0.1.0-alpha.2"; p.version = "0.1.0-alpha.2"; },
     // skip -> publish (version disappeared) must fail closed, not republish.
@@ -202,11 +202,11 @@ test("comparePlan fails closed on identity, order, and reverse drift (integrity 
 
 test("findExportViolations catches harness imports and escapes", () => {
   const files = new Map([
-    ["os/jsr/x/mod.ts", 'import { test } from "@neotales/test";\nexport * from "./ok.ts";\n'],
-    ["os/jsr/x/ok.ts", "export const ok = 1;\n"],
-    ["os/jsr/x/escape.ts", 'import { y } from "../../y.ts";\nexport const z = y;\n'],
+    ["jsr/x/mod.ts", 'import { test } from "@neotales/test";\nexport * from "./ok.ts";\n'],
+    ["jsr/x/ok.ts", "export const ok = 1;\n"],
+    ["jsr/x/escape.ts", 'import { y } from "../../y.ts";\nexport const z = y;\n'],
   ]);
-  const violations = findExportViolations("os/jsr/x", ["./mod.ts", "./escape.ts"], files);
+  const violations = findExportViolations("jsr/x", ["./mod.ts", "./escape.ts"], files);
   assert.strictEquals(violations.length, 2);
 });
 

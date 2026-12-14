@@ -1,5 +1,5 @@
 // Generate an npm package from a JSR module with dnt. The JSR tree is the source.
-// Do not hand-edit os/npm.
+// Do not hand-edit npm.
 
 import { emptyDir, build } from "jsr:@deno/dnt@0.44.0";
 import { walk } from "jsr:@std/fs@1.0.19/walk";
@@ -7,20 +7,20 @@ import { join } from "jsr:@std/path@1.1.2";
 
 const root = join(import.meta.dirname!, "../..");
 const modules = [
-  ["os", "darwin-keychain"],
-  ["os", "is-elevated"],
-  ["os", "linux-libsecret"],
-  ["os", "win-cred"],
-  ["os", "win-registry"],
+  "darwin-keychain",
+  "is-elevated",
+  "linux-libsecret",
+  "win-cred",
+  "win-registry",
 ] as const;
 
-for (const [area, name] of modules) {
-  await transpile(area, name);
+for (const name of modules) {
+  await transpile(name);
 }
 
-async function transpile(area: string, name: string): Promise<void> {
-  const source = join(root, area, "jsr", name);
-  const outDir = join(root, area, "npm", name);
+async function transpile(name: string): Promise<void> {
+  const source = join(root, "jsr", name);
+  const outDir = join(root, "npm", name);
   const config = JSON.parse(await Deno.readTextFile(join(source, "deno.json"))) as {
     name: string;
     version: string;
@@ -32,7 +32,7 @@ async function transpile(area: string, name: string): Promise<void> {
     path,
   }));
   const mappings = await workspaceMappings(source);
-  const configFile = await writeImportMap(area, name, mappings);
+  const configFile = await writeImportMap(name, mappings);
   await emptyDir(outDir);
   const previous = Deno.cwd();
   try {
@@ -59,7 +59,7 @@ async function transpile(area: string, name: string): Promise<void> {
         repository: {
           type: "git",
           url: "git+https://github.com/neotales/js-os.git",
-          directory: `${area}/npm/${name}`,
+          directory: `npm/${name}`,
         },
         keywords: runtimeKeywords(name),
         dependencies: workspaceDependencies(mappings),
@@ -76,7 +76,7 @@ async function transpile(area: string, name: string): Promise<void> {
     Deno.chdir(previous);
   }
   await removeNodeModules(outDir);
-  console.log(`transpiled ${area}/${name}`);
+  console.log(`transpiled ${name}`);
 }
 
 async function workspaceMappings(source: string): Promise<Record<string, { name: string; version: string; subPath?: string }>> {
@@ -104,7 +104,6 @@ async function workspaceMappings(source: string): Promise<Record<string, { name:
 }
 
 async function writeImportMap(
-  area: string,
   name: string,
   mappings: Record<string, { name: string; version: string; subPath?: string }>,
 ): Promise<string | false> {
@@ -118,7 +117,7 @@ async function writeImportMap(
   }
   const dir = join(root, ".build", "transpile");
   await Deno.mkdir(dir, { recursive: true });
-  const file = join(dir, `${area}-${name}.json`);
+  const file = join(dir, `${name}.json`);
   await Deno.writeTextFile(file, JSON.stringify({ imports }));
   return file;
 }
@@ -145,7 +144,7 @@ function runtimeKeywords(name: string): string[] | undefined {
 async function exportExists(packageName: string, subPath: string): Promise<boolean> {
   const module = packageName.slice("@neotales/".length);
   try {
-    const json = JSON.parse(await Deno.readTextFile(join(root, "os", "jsr", module, "deno.json"))) as {
+    const json = JSON.parse(await Deno.readTextFile(join(root, "jsr", module, "deno.json"))) as {
       exports?: Record<string, string>;
     };
     const key = subPath ? `./${subPath}` : ".";
@@ -157,7 +156,7 @@ async function exportExists(packageName: string, subPath: string): Promise<boole
 
 async function packageVersion(packageName: string): Promise<string> {
   const module = packageName.slice("@neotales/".length);
-  const manifest = join(root, "os", "jsr", module, "deno.json");
+  const manifest = join(root, "jsr", module, "deno.json");
   try {
     const json = JSON.parse(await Deno.readTextFile(manifest)) as { version?: string };
     if (json.version) return json.version;

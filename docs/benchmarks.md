@@ -24,7 +24,7 @@ runtime does not expose are shown as `—`, never estimated.
 ## Cold import (import cost)
 
 Fresh process per rep; median of the reps, timing one dynamic `import()` of the
-package barrel (`os/npm/<pkg>/esm/mod.js`). Fast, flat numbers across packages
+package barrel (`npm/<pkg>/esm/mod.js`). Fast, flat numbers across packages
 show imports do no top-level await / FFI / store work. Full samples are in
 `.build/bench.json`.
 

@@ -55,9 +55,9 @@ before falling back to the universal entrypoint.
 ## Tests
 
 ```sh
-vjs test:bun -- os/is-elevated
-vjs test:node -- os/is-elevated
-vjs test:deno -- os/is-elevated
+vjs test:bun -- is-elevated
+vjs test:node -- is-elevated
+vjs test:deno -- is-elevated
 ```
 
 Only run tests which are safe on the current host. In particular, tests involving real credential stores or registry writes must not run as part of a portable check.

@@ -12,6 +12,14 @@ All five packages (`darwin-keychain`, `is-elevated`, `linux-libsecret`,
 is the first post-split family release and it is **not** drop-in compatible
 with `0.0.0` / `0.1.0-alpha.0`. Read this guide before upgrading.
 
+### Repository layout flattened
+
+Source packages now live in `jsr/<pkg>/` and generated npm twins in
+`npm/<pkg>/` at the repository root (previously nested under an `os/`
+directory). Test-suite selectors are now bare package names
+(`vjs test:bun -- is-elevated`); legacy area-prefixed selectors are still
+accepted. Package names, versions, and public APIs are unchanged.
+
 ### Decoupled runtime subpaths, bind-once dispatch, and ClearScript retirement
 
 All five packages now ship truly decoupled single-runtime subpaths

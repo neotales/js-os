@@ -1,0 +1,40 @@
+{
+  "name": "@neotales/win-cred",
+  "version": "0.1.0-alpha.1",
+  "description": "Windows Credential Manager secret storage using runtime-specific FFI backends.",
+  "license": "MIT",
+  "exports": {
+    ".": "./mod.ts",
+    "./vael": "./vael.ts",
+    "./bun": "./bun.ts",
+    "./deno": "./deno.ts",
+    "./node": "./node.ts",
+    "./txiki": "./txiki.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/neotales/js-os.git",
+    "directory": "jsr/win-cred"
+  },
+  "publish": {
+    "exclude": [
+      "**/*.test.ts",
+      "**/*_test.ts",
+      "**/*.test.js",
+      "**/*_test.js",
+      "**/*.test.mjs",
+      "**/*_test.mjs",
+      "**/*.test.cjs",
+      "**/*_test.cjs",
+      "**/*.test.d.ts",
+      "**/*_test.d.ts",
+      "**/*.spec.ts",
+      "**/*_spec.ts",
+      "**/test/run.ts",
+      "**/test/assert.ts",
+      "**/test/main.ts",
+      "ende.json",
+      "ende.jsonc"
+    ]
+  }
+}

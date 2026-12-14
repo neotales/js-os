@@ -28,7 +28,7 @@
     "check:packages": "vjs OS_PACKAGES_MODE=check eng/scripts/check-packages.vts",
     "transpile": "deno run -A --no-lock --node-modules-dir=auto eng/scripts/transpile.ts",
     "test:harness": "bun eng/scripts/test-runner.test.ts",
-    "test:types": "deno check --no-lock os/jsr/test/typecheck.ts"
+    "test:types": "deno check --no-lock jsr/test/typecheck.ts"
   },
   "devDependencies": {
     "playwright": "1.65.0"

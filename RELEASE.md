@@ -14,28 +14,28 @@ publishes only if all 5 public packages agree:
 
 | Package | JSR manifest | npm twin |
 | --- | --- | --- |
-| `@neotales/darwin-keychain` | `os/jsr/darwin-keychain/deno.json` | `os/npm/darwin-keychain/package.json` |
-| `@neotales/is-elevated` | `os/jsr/is-elevated/deno.json` | `os/npm/is-elevated/package.json` |
-| `@neotales/linux-libsecret` | `os/jsr/linux-libsecret/deno.json` | `os/npm/linux-libsecret/package.json` |
-| `@neotales/win-cred` | `os/jsr/win-cred/deno.json` | `os/npm/win-cred/package.json` |
-| `@neotales/win-registry` | `os/jsr/win-registry/deno.json` | `os/npm/win-registry/package.json` |
+| `@neotales/darwin-keychain` | `jsr/darwin-keychain/deno.json` | `npm/darwin-keychain/package.json` |
+| `@neotales/is-elevated` | `jsr/is-elevated/deno.json` | `npm/is-elevated/package.json` |
+| `@neotales/linux-libsecret` | `jsr/linux-libsecret/deno.json` | `npm/linux-libsecret/package.json` |
+| `@neotales/win-cred` | `jsr/win-cred/deno.json` | `npm/win-cred/package.json` |
+| `@neotales/win-registry` | `jsr/win-registry/deno.json` | `npm/win-registry/package.json` |
 
 Each family release is lockstep: every `deno.json` `version`, its synced
 `ende.json` copy, and its generated npm `package.json` must be byte-for-byte
 identical to the tag with the `v` stripped. The private harness packages
-`@neotales/assert` and `@neotales/test` (`os/jsr/{assert,test}`) stay
+`@neotales/assert` and `@neotales/test` (`jsr/{assert,test}`) stay
 unversioned with `"publish": false` and are never published.
 
 To bump:
 
 ```sh
-# edit os/jsr/<pkg>/deno.json version fields (all 5 public packages)
+# edit jsr/<pkg>/deno.json version fields (all 5 public packages)
 vjs sync:ende      # regenerate ende.json copies
-vjs transpile      # regenerate os/npm/* twins
+vjs transpile      # regenerate npm/* twins
 vjs check:ende && vjs check:packages
 ```
 
-Never edit `ende.json` or `os/npm/*` by hand; regenerate them.
+Never edit `ende.json` or `npm/*` by hand; regenerate them.
 
 ## Pre-tag local gate
 
@@ -217,7 +217,7 @@ can never be replaced, so the next version is the fix.
 | `preflight`: `refs/tags/<tag>` is a commit, not a tag | Lightweight tag. `git tag -d <tag>`, re-create with `git tag -a <tag> -m '<tag>'`. |
 | `preflight`: manifest version ≠ tag | A `deno.json` / `ende.json` / `package.json` version differs from the tag. Bump all 5, `vjs sync:ende`, `vjs transpile`, commit, re-tag. |
 | `preflight`: `deno publish --dry-run` aborts on uncommitted changes | The tree is dirty. Commit or stash, then re-run on a clean checkout. |
-| `preflight`: `workspace:` remains in packed tarball | A hand-edited or stale npm twin. Regenerate with `vjs transpile`; never publish `os/npm/*` from a hand edit. |
+| `preflight`: `workspace:` remains in packed tarball | A hand-edited or stale npm twin. Regenerate with `vjs transpile`; never publish `npm/*` from a hand edit. |
 | `preflight`: `deno publish --dry-run` lists a test/`ende.json`/`deno.lock` file | `publish.exclude` in that `deno.json` is incomplete. Fix the manifest, `vjs sync:ende`, re-check. |
 | `preflight`: already exists on npm with different content | That version was published with different bytes. It cannot be overwritten — bump the version and release again. |
 | `preflight`: registry/network error (fail closed) | Malformed or 5xx response from npm/JSR. Nothing published; retry when the registry answers cleanly. |

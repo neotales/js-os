@@ -2,7 +2,7 @@
 // invoked by the synchronous runner, and it must not create an unhandled
 // rejection. The async runner executes the same case and reports the failure.
 import assert from "node:assert/strict";
-import { run, runAsync, test, testAsync } from "../../os/jsr/test/mod.ts";
+import { run, runAsync, test, testAsync } from "../../jsr/test/mod.ts";
 
 let called = 0;
 let unhandled = 0;

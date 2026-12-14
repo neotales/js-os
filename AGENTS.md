@@ -1,7 +1,7 @@
 # neotales/js-os
 
 Standalone extraction of the `os/` area from `neotales/js-lib`. Source packages
-are in `os/jsr`, generated npm twins in `os/npm`; preserve package names and
+are in `jsr`, generated npm twins in `npm`; preserve package names and
 versions. Private test helpers are vendored with their original provenance and
 are not publishable.
 
@@ -25,9 +25,9 @@ Tasks live in `vael.jsonc`; `vjs tasks` lists them and `vjs <task>` runs one.
   (`--preflight --allow-missing-tag`); `vjs release:notes` previews notes from
   git history.
 - `vjs sync:ende` / `vjs transpile` — regenerate Ende manifests and npm twins.
-  Never edit `ende.json` or `os/npm/*` by hand.
+  Never edit `ende.json` or `npm/*` by hand.
 
-Focused lanes remain available as `vjs test:<lane> -- os/<package>` and through
+Focused lanes remain available as `vjs test:<lane> -- <package>` and through
 `vjs test:matrix`; the legacy `bun run test` lane is kept for compatibility.
 
 Do not run tests that access live OS credential stores or mutate the host

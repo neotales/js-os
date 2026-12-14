@@ -1,6 +1,6 @@
 // Static source-hygiene gate for the published OS packages.
 //
-// Fails when any `.ts` file under `os/jsr` contains a statically-checkable
+// Fails when any `.ts` file under `jsr` contains a statically-checkable
 // violation that the runtime lanes cannot see:
 //
 //   (a) a `@neotales/<pkg>/ffi` subpath, a published import that was removed;
@@ -14,7 +14,7 @@ import { readTextFileSync, readdirSync } from "vael:fs";
 import { join } from "vael:path";
 
 const root = join(import.meta.dirname, "../..");
-const jsrRoot = join(root, "os/jsr");
+const jsrRoot = join(root, "jsr");
 
 const FFI_SUBPATH = /@neotales\/[a-z-]+\/ffi/;
 const STATIC_VAEL_IMPORT = /\b(?:from|import)\s*["'](?:vael|bun|tjs):[^"']*["']/;
@@ -400,5 +400,5 @@ if ((import.meta as { main?: boolean }).main) {
     }
     throw new Error(`Source hygiene check failed (${violations.length} violation(s)).`);
   }
-  console.log(`source hygiene OK (${files.length} file(s) under os/jsr)`);
+  console.log(`source hygiene OK (${files.length} file(s) under jsr)`);
 }

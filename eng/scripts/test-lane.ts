@@ -37,9 +37,9 @@ for (const suite of suites) {
     else if (lane === "node") await spawn("node", [await bundle(suite.entry)]);
     else if (lane === "quickjs") {
       const argsProbe = process.env.QUICKJS_PROCESS_ARGS_PROBE === "1" &&
-        suite.label === "os/process";
+        suite.label === "process";
       if (process.env.QUICKJS_PROCESS_ARGS_PROBE === "1" && !argsProbe) {
-        throw new Error("the QuickJS process-args probe only runs os/process");
+        throw new Error("the QuickJS process-args probe only runs process");
       }
       await spawn(qjs(), [
         "--module",
@@ -52,18 +52,18 @@ for (const suite of suites) {
       await spawn(txiki(), [
         "run",
         await bundle(suite.entry),
-        ...(suite.label === "os/process" ? ["neotales-tjs-arg-one", "neotales-tjs-arg-two"] : []),
+        ...(suite.label === "process" ? ["neotales-tjs-arg-one", "neotales-tjs-arg-two"] : []),
       ]);
     }
     else if (lane === "jerry") await spawn(jerry(), [await jerryBundle(suite.entry)]);
     else if (lane === "chromium") await runChromium(await bundleModule(suite.entry));
     else if (lane === "firefox" || lane === "webkit") await runPlaywright(lane, await bundleModule(suite.entry));
     else throw new Error(`unsupported lane ${lane}`);
-    if (suite.label === "os/process" && ["quickjs", "txiki", "bun", "async", "node", "deno", "ende"].includes(lane)) {
+    if (suite.label === "process" && ["quickjs", "txiki", "bun", "async", "node", "deno", "ende"].includes(lane)) {
       await runProcessPipeProbe();
       await runProcessPipeProbe(true);
     }
-    if (suite.label === "os/process" && lane === "jerry") await runJerryPrintProbe();
+    if (suite.label === "process" && lane === "jerry") await runJerryPrintProbe();
   } catch (error) {
     failures++;
     console.error(`suite ${suite.label} failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -114,11 +114,14 @@ if (failures) throw new Error(`${failures} suite(s) failed`);
 function discoverSuites(selection: string[]) {
   const workspace = loadWorkspace(root);
   if (workspace.size === 0) throw new Error("no workspace modules discovered");
+  // Labels are bare package names (jsr/<name> -> <name>). Accept legacy
+  // Legacy area-prefixed and "jsr/<name>" selections so old invocations still work.
+  const normalizeLabel = (value: string) => value.replace(/^(?:os|jsr)\//, "");
   const modules = [...workspace.values()].map((member) => ({
-    label: relative(root, member.dir).replaceAll("\\", "/").replace("/jsr/", "/"), dir: member.dir,
+    label: relative(root, member.dir).replaceAll("\\", "/").replace(/^jsr\//, ""), dir: member.dir,
   })).sort((a, b) => a.label.localeCompare(b.label, "en"));
   if (modules.length === 0) throw new Error("no workspace modules discovered");
-  const selected = selection.length ? selection : modules.filter((item) => collectTestFiles(item.dir).length).map((item) => item.label);
+  const selected = selection.length ? selection.map(normalizeLabel) : modules.filter((item) => collectTestFiles(item.dir).length).map((item) => item.label);
   const invalid = selected.filter((value) => !modules.some((item) => item.label === value));
   if (invalid.length) throw new Error(`unknown module selection: ${invalid.join(", ")}`);
   const out = [];

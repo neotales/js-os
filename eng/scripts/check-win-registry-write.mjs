@@ -79,7 +79,7 @@ async function main() {
   requireRuntime();
 
   const child = Bun.spawn(
-    [process.execPath, "run", "test:txiki", "--", "os/win-registry"],
+    [process.execPath, "run", "test:txiki", "--", "win-registry"],
     {
       cwd: root,
       env: process.env,

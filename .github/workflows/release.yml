@@ -89,7 +89,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:types; else deno check --no-lock os/jsr/test/typecheck.ts; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:types; else deno check --no-lock jsr/test/typecheck.ts; fi
 
       - name: Check source hygiene (Linux)
         if: runner.os == 'Linux'
@@ -110,30 +110,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:bun -- os/is-elevated; else bun eng/scripts/test-lane.ts bun os/is-elevated; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:bun -- is-elevated; else bun eng/scripts/test-lane.ts bun is-elevated; fi
 
       - name: Test is-elevated with Node
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:node -- os/is-elevated; else bun eng/scripts/test-lane.ts node os/is-elevated; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:node -- is-elevated; else bun eng/scripts/test-lane.ts node is-elevated; fi
 
       - name: Test is-elevated with Deno
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:deno -- os/is-elevated; else bun eng/scripts/test-lane.ts deno os/is-elevated; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then vjs test:deno -- is-elevated; else bun eng/scripts/test-lane.ts deno is-elevated; fi
 
       - name: Test VaelJS profiles (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          vjs test:vaeljs -- os/is-elevated
-          vjs test:vaeljs -- os/linux-libsecret
-          vjs test:vaeljs-native -- os/is-elevated
-          vjs test:vaeljs-lite -- os/is-elevated
-          vjs test:vaeljs-lite-native -- os/is-elevated
+          vjs test:vaeljs -- is-elevated
+          vjs test:vaeljs -- linux-libsecret
+          vjs test:vaeljs-native -- is-elevated
+          vjs test:vaeljs-lite -- is-elevated
+          vjs test:vaeljs-lite-native -- is-elevated
 
   preflight:
     name: preflight (plan)

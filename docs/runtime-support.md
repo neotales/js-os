@@ -17,7 +17,7 @@ executables, using a 60-second per-package/lane timeout:
 | win-registry | passed with skips | passed with skips | passed with skips | passed with skips |
 
 All four profiles pass the independent TextDecoder UTF-16 fixture in
-`os/win-registry` (44 passed, 0 failed, 4 skipped per profile). The four skips
+`win-registry` (44 passed, 0 failed, 4 skipped per profile). The four skips
 are capability/platform guarded; no live registry access was enabled. The
 earlier alpha.15 failure is retained in `.build/vael-alpha15.json` for
 comparison; the current alpha.16 run is `.build/vael-alpha16.json`.

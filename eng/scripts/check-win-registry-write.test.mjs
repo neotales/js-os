@@ -86,17 +86,17 @@ test("wrapper rejects a non-Windows host", { skip: process.platform === "win32" 
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "js-lib-win-registry-"));
-  writeFileSync(join(dir, "deno.json"), JSON.stringify({ workspace: ["./os/jsr/*"] }));
-  mkdirSync(join(dir, "os/jsr/test"), { recursive: true });
+  writeFileSync(join(dir, "deno.json"), JSON.stringify({ workspace: ["./jsr/*"] }));
+  mkdirSync(join(dir, "jsr/test"), { recursive: true });
   writeFileSync(
-    join(dir, "os/jsr/test/mod.ts"),
-    readFileSync(join(root, "os/jsr/test/mod.ts"), "utf8"),
+    join(dir, "jsr/test/mod.ts"),
+    readFileSync(join(root, "jsr/test/mod.ts"), "utf8"),
   );
   writeFileSync(
-    join(dir, "os/jsr/test/deno.json"),
+    join(dir, "jsr/test/deno.json"),
     JSON.stringify({ name: "@neotales/test", exports: { ".": "./mod.ts" } }),
   );
-  const moduleDir = join(dir, "os/jsr/probe");
+  const moduleDir = join(dir, "jsr/probe");
   mkdirSync(moduleDir, { recursive: true });
   writeFileSync(
     join(moduleDir, "deno.json"),
@@ -107,7 +107,7 @@ function fixture() {
 }
 
 function runFixture(dir) {
-  return spawnSync(bun, [launcher, "bun", "os/probe"], {
+  return spawnSync(bun, [launcher, "bun", "probe"], {
     cwd: dir,
     encoding: "utf8",
     env: { ...process.env, PLAB_TEST_ROOT: dir },

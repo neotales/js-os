@@ -8,7 +8,7 @@ import test from "node:test";
 const root = new URL("../../", import.meta.url).pathname;
 const bun = "bun";
 const launcher = join(root, "eng/scripts/test-lane.ts");
-const generated = join(root, ".build/bun/test/os/is-elevated/main.ts");
+const generated = join(root, ".build/bun/test/is-elevated/main.ts");
 
 function run(...args) {
   return spawnSync(bun, [launcher, ...args], { cwd: root, encoding: "utf8" });
@@ -16,17 +16,17 @@ function run(...args) {
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "js-lib-tests-"));
-  writeFileSync(join(dir, "deno.json"), JSON.stringify({ workspace: ["./os/jsr/*"] }));
-  mkdirSync(join(dir, "os/jsr/test"), { recursive: true });
-  writeFileSync(join(dir, "os/jsr/test/mod.ts"), readFileSync(join(root, "os/jsr/test/mod.ts"), "utf8"));
-  writeFileSync(join(dir, "os/jsr/test/deno.json"), JSON.stringify({ name: "@neotales/test", exports: { ".": "./mod.ts" } }));
+  writeFileSync(join(dir, "deno.json"), JSON.stringify({ workspace: ["./jsr/*"] }));
+  mkdirSync(join(dir, "jsr/test"), { recursive: true });
+  writeFileSync(join(dir, "jsr/test/mod.ts"), readFileSync(join(root, "jsr/test/mod.ts"), "utf8"));
+  writeFileSync(join(dir, "jsr/test/deno.json"), JSON.stringify({ name: "@neotales/test", exports: { ".": "./mod.ts" } }));
   mkdirSync(join(dir, "test"));
-  writeFileSync(join(dir, "test/run.ts"), readFileSync(join(root, "os/jsr/test/mod.ts"), "utf8"));
+  writeFileSync(join(dir, "test/run.ts"), readFileSync(join(root, "jsr/test/mod.ts"), "utf8"));
   return dir;
 }
 
 function moduleAt(dir, name, testSource) {
-  const moduleDir = join(dir, "os/jsr", name);
+  const moduleDir = join(dir, "jsr", name);
   mkdirSync(moduleDir, { recursive: true });
   writeFileSync(join(moduleDir, "deno.json"), JSON.stringify({ name: `@neotales/${name}`, exports: "./mod.ts" }));
   writeFileSync(join(moduleDir, "mod.ts"), "export {};\n");
@@ -49,7 +49,7 @@ function createRequireFixture() {
   const dir = fixture();
   moduleAt(dir, "probe");
   writeFileSync(
-    join(dir, "os/jsr/probe/mod.ts"),
+    join(dir, "jsr/probe/mod.ts"),
     [
       'import { createRequire } from "node:module";',
       "const require = createRequire(import.meta.url);",
@@ -59,7 +59,7 @@ function createRequireFixture() {
     ].join("\n"),
   );
   writeFileSync(
-    join(dir, "os/jsr/probe/probe.test.ts"),
+    join(dir, "jsr/probe/probe.test.ts"),
     [
       'import { test } from "@neotales/test";',
       'import { kinds } from "./mod.ts";',
@@ -73,28 +73,28 @@ function createRequireFixture() {
 }
 
 test("discovery generates deterministic isolated module entrypoints", () => {
-  const first = run("bun", "os/is-elevated");
+  const first = run("bun", "is-elevated");
   assert.equal(first.status, 0, first.stderr);
   const source = readFileSync(generated, "utf8");
   const imports = source.split("\n").filter((line) => line.startsWith("import "));
   assert.deepEqual(imports, [...imports].sort((a, b) => a.localeCompare(b, "en")));
   assert.ok(source.includes('from "@neotales/test"'));
   assert.ok(imports.length > 1);
-  const second = run("bun", "os/is-elevated");
+  const second = run("bun", "is-elevated");
   assert.equal(second.status, 0, second.stderr);
   assert.equal(readFileSync(generated, "utf8"), source);
 });
 
 test("selection rejects unknown modules and modules without tests", () => {
-  const unknown = run("bun", "os/not-a-module");
+  const unknown = run("bun", "not-a-module");
   assert.notEqual(unknown.status, 0);
   assert.match(unknown.stderr, /unknown module selection/);
   const dir = fixture();
   try {
     moduleAt(dir, "empty", undefined);
-    const noTests = runFixture(dir, "bun", "os/empty");
+    const noTests = runFixture(dir, "bun", "empty");
     assert.notEqual(noTests.status, 0);
-    assert.match(noTests.stderr, /no tests found for os\/empty/);
+    assert.match(noTests.stderr, /no tests found for empty/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -127,10 +127,10 @@ test("empty workspace fails instead of silently succeeding", () => {
 });
 
 test("JerryScript win-registry specializes the real module and imports no native FFI", { skip: !existsSync(process.env.JERRY ?? join(homedir(), ".cache/neotales/jerryscript-v3.0.0/build/bin/jerry")) }, () => {
-  const result = run("jerry", "os/win-registry");
+  const result = run("jerry", "win-registry");
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /default registry backend throws for every operation when unsupported/);
-  const bundle = readFileSync(join(root, ".build/jerry/bundles/os_win-registry_main.ts.jerry.js"), "utf8");
+  const bundle = readFileSync(join(root, ".build/jerry/bundles/win-registry_main.ts.jerry.js"), "utf8");
   assert.match(bundle, /RegistryKey/);
   assert.match(bundle, /Windows Registry operations are not supported/);
   assert.doesNotMatch(bundle, /mod_no_ffi/);
@@ -140,7 +140,7 @@ test("JerryScript win-registry specializes the real module and imports no native
 });
 
 test("REQUIRE_WIN_REGISTRY_FFI reaches Deno and fails closed off Windows", { skip: process.platform === "win32" || spawnSync("deno", ["--version"]).status !== 0 }, () => {
-  const result = spawnSync(bun, [launcher, "deno", "os/win-registry"], {
+  const result = spawnSync(bun, [launcher, "deno", "win-registry"], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, REQUIRE_WIN_REGISTRY_FFI: "1", WIN_REGISTRY_WRITE_TESTS: "" },
@@ -155,10 +155,10 @@ test("REQUIRE_WIN_REGISTRY_FFI reaches Deno and fails closed off Windows", { ski
 test("node lane bundles a workspace graph for Node so createRequire survives", () => {
   const dir = createRequireFixture();
   try {
-    const result = runFixture(dir, "node", "os/probe");
+    const result = runFixture(dir, "node", "probe");
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /pass createRequire survives the Node bundle/);
-    const bundle = readFileSync(join(dir, ".build/node/bundles/std_probe_main.ts.js"), "utf8");
+    const bundle = readFileSync(join(dir, ".build/node/bundles/probe_main.ts.js"), "utf8");
     assert.match(bundle, /from "node:module"/);
     assert.doesNotMatch(bundle, /\{[^}]*createRequire[^}]*\}\s*=\s*\(\(\)\s*=>\s*\(\{\}\)\)/);
   } finally {

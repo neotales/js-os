@@ -37,18 +37,18 @@ function requireBrowser(t, lane) {
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "js-lib-browser-"));
-  writeFileSync(join(dir, "deno.json"), JSON.stringify({ workspace: ["./os/jsr/*"] }));
+  writeFileSync(join(dir, "deno.json"), JSON.stringify({ workspace: ["./jsr/*"] }));
   for (const name of ["test", "assert"]) {
-    const moduleDir = join(dir, "os/jsr", name);
+    const moduleDir = join(dir, "jsr", name);
     mkdirSync(moduleDir, { recursive: true });
     writeFileSync(join(moduleDir, "deno.json"), JSON.stringify({ name: `@neotales/${name}`, exports: { ".": "./mod.ts" } }));
-    writeFileSync(join(moduleDir, "mod.ts"), readFileSync(join(root, `os/jsr/${name}/mod.ts`), "utf8"));
+    writeFileSync(join(moduleDir, "mod.ts"), readFileSync(join(root, `jsr/${name}/mod.ts`), "utf8"));
   }
   return dir;
 }
 
 function moduleAt(dir, name, source) {
-  const moduleDir = join(dir, "os/jsr", name);
+  const moduleDir = join(dir, "jsr", name);
   mkdirSync(moduleDir, { recursive: true });
   writeFileSync(join(moduleDir, "deno.json"), JSON.stringify({ name: `@neotales/${name}`, exports: "./mod.ts" }));
   writeFileSync(join(moduleDir, "mod.ts"), "export {};\n");
@@ -85,7 +85,7 @@ for (const lane of lanes) {
 await new Promise((resolve) => setTimeout(resolve, 25));
 test("ran after an await", () => {});
 `);
-      const result = runLane(dir, lane, "os/async");
+      const result = runLane(dir, lane, "async");
       assert.equal(result.status, 0, combined(result));
       assert.match(result.stdout, /pass ran after an await/);
       assert.match(result.stdout, /done 1 passed, 0 failed, 0 skipped/);
@@ -104,7 +104,7 @@ test("compares", () => { equal(1, 2); });
 `);
     for (const lane of [selectedLane]) {
       if (!requireBrowser(t, lane)) continue;
-      const result = runLane(dir, lane, "os/failing");
+      const result = runLane(dir, lane, "failing");
       assert.notEqual(result.status, 0);
       assert.match(combined(result), /reported 1 failed/);
     }
@@ -119,7 +119,7 @@ test("an uncaught module error fails the lane", (t) => {
     moduleAt(dir, "throwing", `throw new Error("boom at import");\n`);
     for (const lane of [selectedLane]) {
       if (!requireBrowser(t, lane)) continue;
-      const result = runLane(dir, lane, "os/throwing");
+      const result = runLane(dir, lane, "throwing");
       assert.notEqual(result.status, 0);
       assert.match(combined(result), /fail uncaught boom at import/);
     }
@@ -133,7 +133,7 @@ test("a missing browser is not a pass", () => {
   const browsers = mkdtempSync(join(tmpdir(), "js-lib-no-browsers-"));
   try {
     moduleAt(dir, "empty", `import { test } from "@neotales/test";\ntest("passes", () => {});\n`);
-    const result = runLane(dir, "firefox", "os/empty", { PLAYWRIGHT_BROWSERS_PATH: browsers });
+    const result = runLane(dir, "firefox", "empty", { PLAYWRIGHT_BROWSERS_PATH: browsers });
     assert.notEqual(result.status, 0);
     assert.match(combined(result), /not run firefox/);
   } finally {
@@ -153,14 +153,14 @@ test("a failed launch stops the lane instead of hanging", (t) => {
     // A directory where Playwright expects a file passes the existence check
     // and fails inside launch, after the lane has started its static server.
     mkdirSync(executable, { recursive: true });
-    const result = runLane(dir, selectedLane, "os/empty", {
+    const result = runLane(dir, selectedLane, "empty", {
       PLAYWRIGHT_BROWSERS_PATH: browsers,
       PLAB_TEST_BROWSER_TIMEOUT: "2000",
     }, 20_000);
     assert.equal(result.error, undefined, `lane did not exit within its timeout: ${combined(result)}`);
     assert.notEqual(result.status, 0);
     assert.doesNotMatch(combined(result), /not run (firefox|webkit)/);
-    assert.match(combined(result), /suite os\/empty failed/);
+    assert.match(combined(result), /suite empty failed/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(browsers, { recursive: true, force: true });
@@ -174,7 +174,7 @@ test("a busy page fails on timeout", (t) => {
     moduleAt(dir, "busy", `const until = Date.now() + 3000;
 while (Date.now() < until) {}
 `);
-    const result = runLane(dir, selectedLane, "os/busy", { PLAB_TEST_BROWSER_TIMEOUT: "1000" }, 20_000);
+    const result = runLane(dir, selectedLane, "busy", { PLAB_TEST_BROWSER_TIMEOUT: "1000" }, 20_000);
     assert.equal(result.error, undefined, combined(result));
     assert.notEqual(result.status, 0);
     assert.match(combined(result), /Timeout 1000ms exceeded|timed out/i);
@@ -192,7 +192,7 @@ console.log("before the hang");
 await new Promise(() => {});
 test("never runs", () => {});
 `);
-    const result = runLane(dir, selectedLane, "os/slow", { PLAB_TEST_BROWSER_TIMEOUT: "1500" }, 20_000);
+    const result = runLane(dir, selectedLane, "slow", { PLAB_TEST_BROWSER_TIMEOUT: "1500" }, 20_000);
     assert.equal(result.error, undefined, `lane did not exit within its timeout: ${combined(result)}`);
     assert.notEqual(result.status, 0);
     assert.match(combined(result), /before the hang/);

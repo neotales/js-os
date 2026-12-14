@@ -392,8 +392,8 @@ function readJson(path: string): Record<string, unknown> {
 function discoverPackages(root: string): { packages: PackageRecord[]; failures: string[] } {
   const failures: string[] = [];
   const packages: PackageRecord[] = [];
-  const jsrBase = join(root, "os/jsr");
-  const npmBase = join(root, "os/npm");
+  const jsrBase = join(root, "jsr");
+  const npmBase = join(root, "npm");
   const jsrDirs = [...readdirSync(jsrBase)].filter((e) => e.isDirectory).map((e) => e.name).sort();
   const npmDirs = [...readdirSync(npmBase)].filter((e) => e.isDirectory).map((e) => e.name).sort();
   for (const short of jsrDirs) {
@@ -408,8 +408,8 @@ function discoverPackages(root: string): { packages: PackageRecord[]; failures: 
       short,
       name: `@neotales/${short}`,
       version: typeof manifest.version === "string" ? manifest.version : "",
-      jsrDir: `os/jsr/${short}`,
-      npmDir: `os/npm/${short}`,
+      jsrDir: `jsr/${short}`,
+      npmDir: `npm/${short}`,
       jsrManifest: manifest,
       npmManifest: {},
       internalDeps: [],

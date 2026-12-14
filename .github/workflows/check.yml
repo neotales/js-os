@@ -92,31 +92,31 @@ jobs:
           vjs --no-node-compat --no-node-globals test eng/scripts/check-action-pins.test.vts eng/scripts/readme-runtime-tables.test.vts eng/scripts/libsecret-abi-gate.test.vts eng/release-preflight.test.vts
 
       - name: Test is-elevated with Bun
-        run: vjs test:bun -- os/is-elevated
+        run: vjs test:bun -- is-elevated
 
       - name: Run async test lane
         run: vjs test:async
 
       - name: Test is-elevated with Node
-        run: vjs test:node -- os/is-elevated
+        run: vjs test:node -- is-elevated
 
       - name: Test is-elevated with Deno
-        run: vjs test:deno -- os/is-elevated
+        run: vjs test:deno -- is-elevated
 
       - name: Test VaelJS compatibility profile
-        run: vjs test:vaeljs -- os/is-elevated
+        run: vjs test:vaeljs -- is-elevated
 
       - name: Test VaelJS libsecret fallback guard
-        run: vjs test:vaeljs -- os/linux-libsecret
+        run: vjs test:vaeljs -- linux-libsecret
 
       - name: Test VaelJS native profile
-        run: vjs test:vaeljs-native -- os/is-elevated
+        run: vjs test:vaeljs-native -- is-elevated
 
       - name: Test VaelJS Lite compatibility profile
-        run: vjs test:vaeljs-lite -- os/is-elevated
+        run: vjs test:vaeljs-lite -- is-elevated
 
       - name: Test VaelJS Lite native profile
-        run: vjs test:vaeljs-lite-native -- os/is-elevated
+        run: vjs test:vaeljs-lite-native -- is-elevated
 
       - name: Verify safe VaelJS runtime matrix
         shell: bash

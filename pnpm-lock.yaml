@@ -170,19 +170,19 @@ importers:
         specifier: 1.65.0
         version: 1.65.0
 
-  os/npm/darwin-keychain: {}
+  npm/darwin-keychain: {}
 
-  os/npm/is-elevated:
+  npm/is-elevated:
     optionalDependencies:
       koffi:
         specifier: ^2.9.0
         version: 2.16.3
 
-  os/npm/linux-libsecret: {}
+  npm/linux-libsecret: {}
 
-  os/npm/win-cred: {}
+  npm/win-cred: {}
 
-  os/npm/win-registry: {}
+  npm/win-registry: {}
 
 packages:
 

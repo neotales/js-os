@@ -5,12 +5,12 @@
 import {
   isRegistryAvailable,
   Registry,
-} from "../../os/jsr/win-registry/mod.ts";
+} from "../../jsr/win-registry/mod.ts";
 import {
   close,
   isOpened,
   open,
-} from "../../os/jsr/win-registry/ffi_deno.ts";
+} from "../../jsr/win-registry/ffi_deno.ts";
 
 if (Deno.build.os !== "windows") {
   console.log("not run: Windows-only win-registry Deno probe");
