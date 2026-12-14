@@ -7,28 +7,17 @@
  * `process.getBuiltinModule`, `Deno.dlopen`). txiki.js `tjs:ffi` is
  * async-only, so use {@linkcode isElevatedAsync} there.
  *
+ * Bind-once dispatch: the active evaluator function is resolved and cached
+ * on first use, so repeated uncached calls do not re-run the
+ * `windows()`/`vaelGetter()`/`unixUid()` detection chains. The boolean
+ * verdict itself is never cached unless `{ cache: true }` is passed.
+ *
  * @module @neotales/is-elevated
  */
 import "./_dnt.polyfills.js";
+import { type ElevationApi } from "./core.js";
 export { ElevationError } from "./errors.js";
-/**
- * Options for {@linkcode isElevated} and {@linkcode isElevatedAsync}.
- *
- * @example
- * ```ts
- * import { isElevated } from "@neotales/is-elevated";
- *
- * console.log(isElevated({ cache: false }));
- * ```
- */
-export interface IsElevatedOptions {
-    /**
-     * Reuse the result from the first evaluation instead of re-checking.
-     * Defaults to `false` so privilege changes (`seteuid`/`setuid`) are never
-     * hidden behind a stale cached result.
-     */
-    cache?: boolean;
-}
+export type { IsElevatedOptions } from "./core.js";
 /**
  * Returns whether elevation detection is available in the current runtime.
  *
@@ -37,9 +26,9 @@ export interface IsElevatedOptions {
  *
  * @returns `true` when {@linkcode isElevated} can evaluate the current process.
  */
-export declare function isAvailable(): boolean;
+export declare const isAvailable: ElevationApi["isAvailable"];
 /** @deprecated Use {@linkcode isAvailable}. */
-export declare function isElevatedAvailable(): boolean;
+export declare const isElevatedAvailable: ElevationApi["isElevatedAvailable"];
 /**
  * Reports whether the current process is running with elevated privileges.
  *
@@ -58,7 +47,7 @@ export declare function isElevatedAvailable(): boolean;
  *   console.log("The process is elevated.");
  * }
  */
-export declare function isElevated(options?: boolean | IsElevatedOptions): boolean;
+export declare const isElevated: ElevationApi["isElevated"];
 /**
  * Asynchronously reports whether the current process is elevated.
  *
@@ -68,4 +57,4 @@ export declare function isElevated(options?: boolean | IsElevatedOptions): boole
  * @param options See {@linkcode isElevated}.
  * @returns Promise resolving to whether the process is elevated.
  */
-export declare function isElevatedAsync(options?: boolean | IsElevatedOptions): Promise<boolean>;
+export declare const isElevatedAsync: ElevationApi["isElevatedAsync"];

@@ -22,7 +22,7 @@ const STATIC_VAEL_IMPORT = /\b(?:from|import)\s*["']vael:[^"']*["']/;
 export interface Violation {
   file: string;
   line: number;
-  rule: "ffi-subpath" | "static-vael-import" | "top-level-await";
+  rule: "ffi-subpath" | "static-vael-import" | "top-level-await" | "import-graph-isolation";
   detail: string;
 }
 
@@ -170,12 +170,164 @@ export function checkSource(file: string, source: string): Violation[] {
   return violations;
 }
 
+const RUNTIME_PACKAGES = ["darwin-keychain", "is-elevated", "linux-libsecret", "win-cred", "win-registry"] as const;
+const RUNTIME_SUBPATHS = ["vael", "bun", "deno", "node", "txiki"] as const;
+const UNIVERSAL_BARRELS = new Set(["mod.ts", "ffi.ts", "registry.ts", "vault.ts"]);
+const RUNTIME_ADAPTERS = new Set([
+  "ffi_bun.ts", "bun_ffi.ts", "ffi_deno.ts", "ffi_node.ts", "ffi_koffi.ts", "ffi_txiki.ts",
+  "vael_runtime.ts", "vael_backend.ts", "vael_driver.ts",
+  "vael.ts", "bun.ts", "deno.ts", "node.ts", "txiki.ts",
+]);
+const ALLOWED_ADAPTERS: Record<string, readonly string[]> = {
+  vael: ["vael_runtime.ts", "vael_backend.ts", "vael_driver.ts"],
+  bun: ["ffi_bun.ts", "bun_ffi.ts"],
+  deno: ["ffi_deno.ts"],
+  node: ["ffi_node.ts", "ffi_koffi.ts"],
+  txiki: ["ffi_txiki.ts"],
+};
+
+/** Blanks comments only (string literals, which carry specifiers, are preserved). */
+export function maskComments(source: string): string {
+  const chars = source.split("");
+  const n = source.length;
+  const blank = (start: number, end: number) => {
+    for (let k = start; k < end && k < n; k++) {
+      if (chars[k] !== "\n") chars[k] = " ";
+    }
+  };
+  let i = 0;
+  while (i < n) {
+    const c = source[i]!;
+    const next = source[i + 1];
+    if (c === "/" && next === "/") {
+      const start = i;
+      while (i < n && source[i] !== "\n") i++;
+      blank(start, i);
+      continue;
+    }
+    if (c === "/" && next === "*") {
+      const start = i;
+      i += 2;
+      while (i < n && !(source[i] === "*" && source[i + 1] === "/")) i++;
+      i = Math.min(n, i + 2);
+      blank(start, i);
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      i++;
+      while (i < n) {
+        const ch = source[i]!;
+        if (ch === "\\") { i += 2; continue; }
+        i++;
+        if (ch === c) break;
+      }
+      continue;
+    }
+    i++;
+  }
+  return chars.join("");
+}
+
+/** Returns the relative specifiers of static `import` / `export ... from` edges (dynamic `import()` excluded). */
+export function staticImportSpecifiers(source: string): string[] {
+  const code = maskComments(source);
+  const specifiers: string[] = [];
+  const pattern = /\bfrom\s*["'](\.[^"']+)["']|\bimport\s*["'](\.[^"']+)["']/g;
+  for (const match of code.matchAll(pattern)) {
+    const specifier = match[1] ?? match[2];
+    if (specifier !== undefined) specifiers.push(specifier);
+  }
+  return specifiers;
+}
+
+function normalizePath(path: string): string {
+  const absolute = path.startsWith("/");
+  const parts: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return (absolute ? "/" : "") + parts.join("/");
+}
+
+function resolveSpecifier(fromFile: string, specifier: string): string {
+  const dir = fromFile.slice(0, fromFile.lastIndexOf("/"));
+  return normalizePath(`${dir}/${specifier}`);
+}
+
+function baseName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/**
+ * Walks static import edges from each single-runtime entrypoint
+ * (`./vael`, `./bun`, `./deno`, `./node`, `./txiki`) of the five OS
+ * packages and fails when an entrypoint transitively reaches the
+ * universal barrel (`mod.ts`/`ffi.ts`/`registry.ts`/`vault.ts`) or a
+ * sibling runtime's adapter.
+ */
+export function checkImportGraphIsolation(jsrDir: string, readFile: (path: string) => string): Violation[] {
+  const violations: Violation[] = [];
+  for (const pkg of RUNTIME_PACKAGES) {
+    const manifestPath = join(jsrDir, pkg, "deno.json");
+    const manifest = JSON.parse(readFile(manifestPath)) as { exports?: Record<string, string> };
+    for (const runtime of RUNTIME_SUBPATHS) {
+      const entryRel = manifest.exports?.[`./${runtime}`];
+      if (entryRel === undefined) continue;
+      const entryFile = join(jsrDir, pkg, entryRel);
+      const allowed = new Set(ALLOWED_ADAPTERS[runtime] ?? []);
+      const visited = new Set<string>([entryFile]);
+      const queue: string[] = [entryFile];
+      const parent = new Map<string, string>();
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        let source: string;
+        try {
+          source = readFile(current);
+        } catch {
+          continue;
+        }
+        for (const specifier of staticImportSpecifiers(source)) {
+          const target = resolveSpecifier(current, specifier);
+          if (visited.has(target)) continue;
+          visited.add(target);
+          parent.set(target, current);
+          queue.push(target);
+          const name = baseName(target);
+          if (UNIVERSAL_BARRELS.has(name) || (RUNTIME_ADAPTERS.has(name) && !allowed.has(name))) {
+            const chain: string[] = [];
+            let cursor: string | undefined = target;
+            while (cursor !== undefined) {
+              chain.unshift(baseName(cursor));
+              cursor = parent.get(cursor);
+            }
+            violations.push({
+              file: entryFile,
+              line: 1,
+              rule: "import-graph-isolation",
+              detail:
+                `@neotales/${pkg}/${runtime} must not transitively import ${name} (via ${chain.join(" -> ")}); ` +
+                `single-runtime entrypoints may only reach the pure core and their own ${runtime} adapter`,
+            });
+          }
+        }
+      }
+    }
+  }
+  return violations;
+}
+
 if ((import.meta as { main?: boolean }).main) {
   const files = collectTsFiles(jsrRoot);
   const violations: Violation[] = [];
   for (const file of files) {
     violations.push(...checkSource(file.slice(root.length + 1), readTextFileSync(file)));
   }
+  violations.push(
+    ...checkImportGraphIsolation(jsrRoot, (path: string) => readTextFileSync(path))
+      .map((violation) => ({ ...violation, file: violation.file.slice(root.length + 1) })),
+  );
   if (violations.length) {
     for (const violation of violations) {
       console.error(`ERROR: ${violation.file}:${violation.line}: [${violation.rule}] ${violation.detail}`);

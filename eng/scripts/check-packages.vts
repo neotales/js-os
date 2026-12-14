@@ -2,7 +2,7 @@
 // Mode comes from --check/--sync, else OS_PACKAGES_MODE=check|sync (default
 // check). VJS does not reliably forward trailing args in every profile, so
 // the env var remains as the fallback; see issue 0001.
-import { readTextFileSync, readdirSync, writeTextFileSync } from "vael:fs";
+import { readTextFileSync, readdirSync, statSync, writeTextFileSync } from "vael:fs";
 import { join } from "vael:path";
 import { get } from "vael:env";
 import { current } from "vael:os/proc";
@@ -36,6 +36,8 @@ const publicPackages = [
   "win-registry",
 ];
 const repositoryUrl = "git+https://github.com/neotales/js-os.git";
+const CONDITIONAL_EXPORT_KEYS = ["vael", "bun", "deno", "node", "import", "default"];
+
 const failures: string[] = [];
 const pendingWrites = new Map<string, string>();
 
@@ -62,6 +64,7 @@ for (const name of publicPackages) {
     url: repositoryUrl,
     directory: `os/npm/${name}`,
   }, `${name} npm twin`);
+  verifyConditionalExports(twin, join(root, `os/npm/${name}`), name);
 }
 
 if (failures.length) throw new Error(failures.join("\n"));
@@ -70,6 +73,61 @@ console.log(
     ? `OS package metadata synchronized (${pendingWrites.size} manifests written)`
     : "OS package metadata is consistent",
 );
+
+/**
+ * Verifies the npm conditional `exports["."]` written by the transpile
+ * step: exact condition key order (`vael`/`bun`/`deno` before `node`,
+ * `import`/`default` last), `"types"` first in every nested condition,
+ * and every referenced `./esm/*.js` / `./types/*.d.ts` file present.
+ */
+function verifyConditionalExports(
+  twin: Record<string, unknown>,
+  twinDir: string,
+  name: string,
+): void {
+  const exportsField = twin.exports;
+  if (typeof exportsField !== "object" || exportsField === null) {
+    failures.push(`${name} npm twin: exports is missing`);
+    return;
+  }
+  const dot = (exportsField as Record<string, unknown>)["."];
+  if (typeof dot !== "object" || dot === null) {
+    failures.push(`${name} npm twin: exports["."] conditional entry is missing`);
+    return;
+  }
+  const conditions = dot as Record<string, unknown>;
+  const keys = Object.keys(conditions);
+  if (JSON.stringify(keys) !== JSON.stringify(CONDITIONAL_EXPORT_KEYS)) {
+    failures.push(
+      `${name} npm twin: exports["."] keys must be exactly ${CONDITIONAL_EXPORT_KEYS.join(", ")}, got ${keys.join(", ")}`,
+    );
+    return;
+  }
+  for (const condition of CONDITIONAL_EXPORT_KEYS) {
+    const target = conditions[condition];
+    if (typeof target !== "object" || target === null) {
+      failures.push(`${name} npm twin: exports["."]["${condition}"] must be a nested condition object`);
+      continue;
+    }
+    const nested = target as Record<string, unknown>;
+    const nestedKeys = Object.keys(nested);
+    if (nestedKeys[0] !== "types") {
+      failures.push(`${name} npm twin: exports["."]["${condition}"] must list "types" first, got ${nestedKeys.join(", ")}`);
+    }
+    for (const kind of ["types", "default"] as const) {
+      const rel = nested[kind];
+      if (typeof rel !== "string" || !rel.startsWith("./")) {
+        failures.push(`${name} npm twin: exports["."]["${condition}"].${kind} must be a "./..." path`);
+        continue;
+      }
+      try {
+        statSync(join(twinDir, rel.slice(2)));
+      } catch {
+        failures.push(`${name} npm twin: exports["."]["${condition}"].${kind} target ${rel} does not exist`);
+      }
+    }
+  }
+}
 
 function update(
   manifest: Record<string, unknown>,

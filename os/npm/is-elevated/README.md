@@ -37,7 +37,6 @@ The module README table is the support claim. A browser can still load `is-eleva
 | QuickJS-ng | ❌ | one ESM bundle |
 | workerd | ✅ | one ESM bundle, imported from the worker |
 | txiki.js | ✅ | one ESM bundle, run with `tjs run`; Windows backend is `tjs:ffi` |
-| ClearScript | ❌ | TypeScript graph transpiled to .js, then loaded by the host |
 | browsers | ❌ | one ESM bundle, no syntax rewrite; leaves ffi_*.ts out; node:module and bun:ffi are not loaded |
 | JerryScript | ❌ | no bundle; FFI files import host modules the IIFE cannot include |
 
@@ -81,6 +80,18 @@ This intentionally does not use `Shell32.IsUserAnAdmin`. That API is a convenien
 ## Node.js FFI
 
 On Windows, Node uses `node:ffi` when the module loads. It was added in 26.1.0, is still experimental, and requires `--experimental-ffi`. If it does not load, the same call goes through koffi. The generated npm package declares koffi `^2.9.0` as an optional dependency. When neither is available, `isAvailable()` (alias `isElevatedAvailable()`) returns `false` and `isElevated()` throws. `isElevated()` does not cache by default (`{ cache: true }` opts in), and txiki.js Windows requires `await isElevatedAsync()`.
+
+## Runtime subpaths
+
+Each runtime has a truly decoupled subpath that imports only the pure shared core plus that runtime's own backend — no other runtime's FFI glue is parsed or loaded:
+
+- `@neotales/is-elevated/vael` — guarded `vael:os/user` native module
+- `@neotales/is-elevated/bun` — `bun:ffi` on Windows and `process.geteuid`/`getuid` on Unix
+- `@neotales/is-elevated/deno` — `Deno.dlopen` on Windows and `Deno.euid`/`uid` on Unix
+- `@neotales/is-elevated/node` — `node:ffi` with `koffi` fallback on Windows and `process.geteuid`/`getuid` on Unix
+- `@neotales/is-elevated/txiki` — txiki.js `tjs:ffi`, loaded lazily inside the async API (zero top-level await); the `*Sync` methods throw `VAEL_UNSUPPORTED_RUNTIME`
+
+The root import (`@neotales/is-elevated`) uses bind-once dispatch: the active backend is resolved lazily on first use and cached, so repeated calls never re-run runtime detection. On npm, conditional `exports` route the `vael`/`bun`/`deno`/`node` conditions to the matching subpath before falling back to the universal entrypoint; JSR has flat exports only, so the universal bind-once entrypoint serves every JSR consumer.
 
 ## License
 

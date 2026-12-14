@@ -4,7 +4,11 @@
   "license": "MIT",
   "exports": {
     ".": "./mod.ts",
-    "./vael": "./vael.ts"
+    "./vael": "./vael.ts",
+    "./bun": "./bun.ts",
+    "./deno": "./deno.ts",
+    "./node": "./node.ts",
+    "./txiki": "./txiki.ts"
   },
   "publish": {
     "exclude": [

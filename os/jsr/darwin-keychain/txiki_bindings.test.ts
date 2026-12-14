@@ -382,7 +382,7 @@ test("darwin-keychain txiki remove deletes and releases the found reference", (t
 });
 
 test("darwin-keychain txiki propagates search and attribute errors", (t) => {
-  if (!canEncode) t.skip("JerryScript/QuickJS-ng/ClearScript have no TextEncoder; txiki.js does");
+  if (!canEncode) t.skip("JerryScript/QuickJS-ng have no TextEncoder; txiki.js does");
   const createDenied = mockFfi();
   createDenied.setCreateStatus(5);
   expectThrows(
@@ -413,7 +413,7 @@ test("darwin-keychain txiki propagates search and attribute errors", (t) => {
 });
 
 test("darwin-keychain txiki ends enumeration for item-not-found and skips a vanished item", (t) => {
-  if (!canEncode) t.skip("JerryScript/QuickJS-ng/ClearScript have no TextEncoder; txiki.js does");
+  if (!canEncode) t.skip("JerryScript/QuickJS-ng have no TextEncoder; txiki.js does");
   const empty = mockFfi();
   equal(createTxikiKeychainBackend(empty.ffi).backend.listSecrets("service"), []);
 
@@ -437,7 +437,7 @@ test("darwin-keychain txiki availability probe fails closed on a load error", ()
 });
 
 test("darwin-keychain txiki list retains typed-array owners through the search call", (t) => {
-  if (!canEncode) t.skip("JerryScript/QuickJS-ng/ClearScript have no TextEncoder; txiki.js does");
+  if (!canEncode) t.skip("JerryScript/QuickJS-ng have no TextEncoder; txiki.js does");
   const bun = (globalThis as { Bun?: { gc?: (force: boolean) => void } }).Bun;
   if (!bun?.gc) {
     t.skip("forced GC is only available on Bun");

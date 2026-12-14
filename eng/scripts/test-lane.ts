@@ -18,7 +18,7 @@ const buildRoot = join(root, ".build", lane || "unknown");
 const selection = Bun.argv.slice(3).filter((arg) => arg !== "--");
 const runAsyncTests = lane === "async" || process.env.PLAB_ASYNC_TESTS === "1";
 const workerdPort = Number(process.env.PLAB_WORKERD_PORT ?? "19082");
-const lanes = ["bun", "async", "node", "deno", "ende", "workerd", "quickjs", "txiki", "clearscript", "jerry", "chromium", "firefox", "webkit", "vaeljs", "vaeljs-native", "vaeljs-lite", "vaeljs-lite-native"];
+const lanes = ["bun", "async", "node", "deno", "ende", "workerd", "quickjs", "txiki", "jerry", "chromium", "firefox", "webkit", "vaeljs", "vaeljs-native", "vaeljs-lite", "vaeljs-lite-native"];
 
 if (!lanes.includes(lane)) {
   console.error(`usage: bun eng/scripts/test-lane.ts <${lanes.join("|")}>`);
@@ -58,7 +58,7 @@ for (const suite of suites) {
     else if (lane === "jerry") await spawn(jerry(), [await jerryBundle(suite.entry)]);
     else if (lane === "chromium") await runChromium(await bundleModule(suite.entry));
     else if (lane === "firefox" || lane === "webkit") await runPlaywright(lane, await bundleModule(suite.entry));
-    else await runClearScript(suite.entry);
+    else throw new Error(`unsupported lane ${lane}`);
     if (suite.label === "os/process" && ["quickjs", "txiki", "bun", "async", "node", "deno", "ende"].includes(lane)) {
       await runProcessPipeProbe();
       await runProcessPipeProbe(true);
@@ -727,48 +727,6 @@ const worker :Workerd.Worker = (
   ],
 );
 `;
-}
-
-function dotnetWithSdk(): string | null {
-  const home = process.env.HOME ?? "";
-  const candidates = [
-    ...((process.env.PATH ?? "").split(":").map((dir) => join(dir, "dotnet"))),
-    join(home, ".local/share/mise/shims/dotnet"),
-  ];
-  const seen = new Set<string>();
-  for (const candidate of candidates) {
-    if (candidate === "dotnet" || seen.has(candidate) || !existsSync(candidate)) continue;
-    seen.add(candidate);
-    const listed = Bun.spawnSync([candidate, "--list-sdks"], { stdout: "pipe", stderr: "pipe" });
-    if (listed.exitCode === 0 && /\d+\.\d+\.\d+/.test(listed.stdout.toString())) return candidate;
-  }
-  return null;
-}
-
-async function runClearScript(sourceEntry: string): Promise<void> {
-  const entry = transpileModules(sourceEntry);
-  const project = join(import.meta.dir, "clearscript/ClearScriptHost.csproj");
-  const dotnet = dotnetWithSdk();
-  if (dotnet === null) {
-    console.log("not run clearscript: no dotnet SDK is installed");
-    throw new Error("not run clearscript");
-  }
-  const child = Bun.spawn([
-    dotnet,
-    "run",
-    "--project",
-    project,
-    "-c",
-    "Release",
-    "--",
-    entry,
-  ], {
-    cwd: root,
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  const code = await exited(child, 90_000);
-  if (code !== 0) throw new Error(`clearscript exited ${code}`);
 }
 
 function transpileModules(sourceEntry: string): string {

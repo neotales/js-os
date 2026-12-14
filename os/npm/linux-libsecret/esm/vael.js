@@ -1,7 +1,21 @@
-/** Linux libsecret vault pre-bound to the `vael` backend. @module @neotales/linux-libsecret/vael */
+/**
+ * Vault pre-bound to the guarded `vael:linux/libsecret` Vael native module.
+ *
+ * Imports only the pure vault core and the Vael backend adapter; no FFI
+ * backends for other runtimes are ever loaded.
+ *
+ * @module @neotales/linux-libsecret/vael
+ */
 import "./_dnt.polyfills.js";
-import { createVaultApi } from "./vault.js";
-const api = createVaultApi("vael");
+import { createVaultApiFromResolver } from "./vault_core.js";
+import { createVaelBackend, isVaelBackendAvailable } from "./vael_backend.js";
+const resolver = {
+    isAvailable: isVaelBackendAvailable,
+    resolveSync: createVaelBackend,
+    resolveAsync: async () => createVaelBackend(),
+};
+const api = createVaultApiFromResolver(resolver);
+export const isAvailable = api.isAvailable;
 export const getSecret = api.getSecret;
 export const getSecretSync = api.getSecretSync;
 export const getSecretString = api.getSecretString;
@@ -14,5 +28,4 @@ export const listSecrets = api.listSecrets;
 export const listSecretsSync = api.listSecretsSync;
 export const listAccounts = api.listAccounts;
 export const listAccountsSync = api.listAccountsSync;
-export const isAvailable = api.isAvailable;
-export { LibsecretError } from "./vault.js";
+export { LibsecretError } from "./errors.js";

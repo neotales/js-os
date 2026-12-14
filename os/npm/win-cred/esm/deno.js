@@ -1,7 +1,31 @@
-/** Windows Credential Manager vault pre-bound to the `deno` backend. @module @neotales/win-cred/deno */
+/**
+ * Vault pre-bound to the Deno FFI backend.
+ *
+ * Imports only the pure vault core and the Deno backend; no other
+ * runtime's FFI glue is loaded. The backend is resolved lazily on first
+ * use and cached (bind-once).
+ *
+ * @module @neotales/win-cred/deno
+ */
 import "./_dnt.polyfills.js";
-import { createVaultApi } from "./vault.js";
-const api = createVaultApi("deno");
+import { backend } from "./ffi_deno.js";
+import { createFfiVaultBackend, createVaultApiFromResolver } from "./vault_core.js";
+function probeAvailable(b) {
+    try {
+        b.read("__neotales_probe__", 1);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+const resolver = {
+    isAvailable: () => probeAvailable(backend),
+    resolveSync: () => createFfiVaultBackend(backend),
+    resolveAsync: async () => createFfiVaultBackend(backend),
+};
+const api = createVaultApiFromResolver(resolver);
+export const isAvailable = api.isAvailable;
 export const getSecret = api.getSecret;
 export const getSecretSync = api.getSecretSync;
 export const getSecretString = api.getSecretString;
@@ -14,5 +38,5 @@ export const listSecrets = api.listSecrets;
 export const listSecretsSync = api.listSecretsSync;
 export const listAccounts = api.listAccounts;
 export const listAccountsSync = api.listAccountsSync;
-export const isAvailable = api.isAvailable;
-export { WinCredError, MAX_CREDENTIAL_BLOB_BYTES, parseCredTargetName, targetNameFor } from "./vault.js";
+export { WinCredError } from "./errors.js";
+export { MAX_CREDENTIAL_BLOB_BYTES, parseCredTargetName, targetNameFor } from "./vault_core.js";

@@ -20,6 +20,22 @@
   "types": "./types/mod.d.ts",
   "exports": {
     ".": {
+      "vael": {
+        "types": "./types/vael.d.ts",
+        "default": "./esm/vael.js"
+      },
+      "bun": {
+        "types": "./types/bun.d.ts",
+        "default": "./esm/bun.js"
+      },
+      "deno": {
+        "types": "./types/deno.d.ts",
+        "default": "./esm/deno.js"
+      },
+      "node": {
+        "types": "./types/node.d.ts",
+        "default": "./esm/node.js"
+      },
       "import": {
         "types": "./types/mod.d.ts",
         "default": "./esm/mod.js"
@@ -37,6 +53,46 @@
       "default": {
         "types": "./types/vael.d.ts",
         "default": "./esm/vael.js"
+      }
+    },
+    "./bun": {
+      "import": {
+        "types": "./types/bun.d.ts",
+        "default": "./esm/bun.js"
+      },
+      "default": {
+        "types": "./types/bun.d.ts",
+        "default": "./esm/bun.js"
+      }
+    },
+    "./deno": {
+      "import": {
+        "types": "./types/deno.d.ts",
+        "default": "./esm/deno.js"
+      },
+      "default": {
+        "types": "./types/deno.d.ts",
+        "default": "./esm/deno.js"
+      }
+    },
+    "./node": {
+      "import": {
+        "types": "./types/node.d.ts",
+        "default": "./esm/node.js"
+      },
+      "default": {
+        "types": "./types/node.d.ts",
+        "default": "./esm/node.js"
+      }
+    },
+    "./txiki": {
+      "import": {
+        "types": "./types/txiki.d.ts",
+        "default": "./esm/txiki.js"
+      },
+      "default": {
+        "types": "./types/txiki.d.ts",
+        "default": "./esm/txiki.js"
       }
     }
   },

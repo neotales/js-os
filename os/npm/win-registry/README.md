@@ -7,7 +7,7 @@ FFI: Deno FFI, Bun FFI, and Node.js `node:ffi`. It opens, creates, reads,
 writes, enumerates, and deletes registry keys and values.
 
 It is a Windows module. It does not provide a registry on Linux or macOS, and
-it has no browser, QuickJS-ng, workerd, Ende, or ClearScript backend.
+it has no browser, QuickJS-ng, workerd, or Ende backend.
 
 ![logo](./logo.png)
 
@@ -43,7 +43,6 @@ operations throw `RegistryError`. That is a safe failure, not support.
 | QuickJS-ng | ❌ | one ESM bundle; no registry FFI backend |
 | workerd | ❌ | one ESM bundle; no registry FFI backend |
 | txiki.js | ✅ | one ESM bundle, run with `tjs run`; Windows only, uses `tjs:ffi` |
-| ClearScript | ❌ | TypeScript graph; no registry FFI backend |
 | browsers | ❌ | one ESM bundle; no registry FFI backend |
 | JerryScript | ❌ | no native FFI; the test build specializes the real `registry.ts` by removing its top-level-await backend region, and the default backend throws unavailable |
 
@@ -220,6 +219,18 @@ try {
   key.close();
 }
 ```
+
+## Runtime subpaths
+
+Each runtime has a truly decoupled subpath that imports only the pure shared core plus that runtime's own backend — no other runtime's FFI glue is parsed or loaded:
+
+- `@neotales/win-registry/vael` — guarded `vael:win32/registry` native module
+- `@neotales/win-registry/bun` — registry via `bun:ffi`
+- `@neotales/win-registry/deno` — registry via `Deno.dlopen`
+- `@neotales/win-registry/node` — registry via `node:ffi`
+- `@neotales/win-registry/txiki` — txiki.js `tjs:ffi`, loaded lazily inside the async API (zero top-level await); the `*Sync` methods throw `VAEL_UNSUPPORTED_RUNTIME`
+
+The root import (`@neotales/win-registry`) uses bind-once dispatch: the active backend is resolved lazily on first use and cached, so repeated calls never re-run runtime detection. On npm, conditional `exports` route the `vael`/`bun`/`deno`/`node` conditions to the matching subpath before falling back to the universal entrypoint; JSR has flat exports only, so the universal bind-once entrypoint serves every JSR consumer.
 
 ## License
 

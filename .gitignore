@@ -1,10 +1,6 @@
 # Installed dependencies. Neither Bun nor Node shares a cache across repos.
 node_modules/
 
-# ClearScript build products.
-/eng/scripts/clearscript/bin/
-/eng/scripts/clearscript/obj/
-
 # Build output. A published package is built from source, not committed as dist/.
 dist/
 *.tsbuildinfo

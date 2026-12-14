@@ -13,7 +13,6 @@
     "test:workerd": "bun eng/scripts/test-lane.ts workerd",
     "test:quickjs": "bun eng/scripts/test-lane.ts quickjs",
     "test:txiki": "bun eng/scripts/test-lane.ts txiki",
-    "test:clearscript": "bun eng/scripts/test-lane.ts clearscript",
     "test:jerry": "bun eng/scripts/test-lane.ts jerry",
     "test:chromium": "bun eng/scripts/test-lane.ts chromium",
     "test:firefox": "bun eng/scripts/test-lane.ts firefox",

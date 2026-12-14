@@ -69,6 +69,7 @@ async function transpile(area: string, name: string): Promise<void> {
         await Deno.copyFile(join(source, "README.md"), join(outDir, "README.md"));
         await Deno.copyFile(join(source, "LICENSE.md"), join(outDir, "LICENSE.md"));
         await Deno.copyFile(join(source, "logo.png"), join(outDir, "logo.png"));
+        await rewriteConditionalExports(outDir);
       },
     });
   } finally {
@@ -164,6 +165,36 @@ async function packageVersion(packageName: string): Promise<string> {
     // Fall through to the error below.
   }
   throw new Error(`no version for ${packageName}`);
+}
+
+/**
+ * Rewrites the generated `package.json` `exports["."]` to the canonical
+ * conditional form: `vael`/`bun`/`deno` before `node` (Bun and Deno both
+ * match `node`, so `node` must not come first), then `import`/`default`
+ * pointing at the universal bind-once `mod.js`. `types` is first in every
+ * nested condition. Explicit subpaths (`./vael`, `./bun`, …) are preserved.
+ */
+async function rewriteConditionalExports(outDir: string): Promise<void> {
+  const pkgPath = join(outDir, "package.json");
+  const pkg = JSON.parse(await Deno.readTextFile(pkgPath)) as {
+    exports?: Record<string, unknown>;
+  };
+  const entry = (types: string, defaultPath: string): Record<string, string> => ({
+    types,
+    default: defaultPath,
+  });
+  pkg.exports = {
+    ...(pkg.exports ?? {}),
+    ".": {
+      vael: entry("./types/vael.d.ts", "./esm/vael.js"),
+      bun: entry("./types/bun.d.ts", "./esm/bun.js"),
+      deno: entry("./types/deno.d.ts", "./esm/deno.js"),
+      node: entry("./types/node.d.ts", "./esm/node.js"),
+      import: entry("./types/mod.d.ts", "./esm/mod.js"),
+      default: entry("./types/mod.d.ts", "./esm/mod.js"),
+    },
+  };
+  await Deno.writeTextFile(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
 }
 
 async function removeNodeModules(dir: string): Promise<void> {

@@ -63,7 +63,7 @@ test("registry is unavailable outside Windows", (t) => {
 test("registry availability matches a supported Windows FFI host", (t) => {
   if (!windows()) t.skip("not Windows");
   const current = runtime();
-  // Ende, QuickJS-ng, workerd, ClearScript, and browsers have no registry
+  // Ende, QuickJS-ng, workerd, and browsers have no registry
   // backend in this package. Node's FFI backend needs node:ffi.
   if (current === null || current === "ende") t.skip("no registry backend for this runtime");
   equal(isRegistryAvailable(), true);

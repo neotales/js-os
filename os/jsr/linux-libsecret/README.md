@@ -100,7 +100,6 @@ documented unavailable error. That is a fail-closed failure, not support.
 | QuickJS-ng | ❌ | one ESM bundle; no libsecret FFI backend |
 | workerd | ❌ | one ESM bundle; no libsecret FFI backend |
 | txiki.js | ✅ | one ESM bundle, run with `tjs run`; Linux only, uses `tjs:ffi`. Verified locally against txiki.js 26.11.0 built from source; no Linux binary is published for CI |
-| ClearScript | ❌ | TypeScript graph; no libsecret FFI backend |
 | browsers | ❌ | one ESM bundle; no libsecret FFI backend |
 | JerryScript | ❌ | no native FFI; the test build specializes the real `ffi.ts` by removing its top-level-await backend region, and the default backend throws unavailable |
 
@@ -124,6 +123,18 @@ surrogates. Secrets are UTF-8 text: a `Uint8Array` secret is accepted only when
 it is valid UTF-8 with no NUL byte. Embedded NUL, invalid UTF-8, and unpaired
 surrogates are rejected before any FFI call, so distinct values cannot collapse
 to the same C string. Use a binary vault for arbitrary bytes.
+
+## Runtime subpaths
+
+Each runtime has a truly decoupled subpath that imports only the pure shared core plus that runtime's own backend — no other runtime's FFI glue is parsed or loaded:
+
+- `@neotales/linux-libsecret/vael` — guarded `vael:linux/libsecret` native module
+- `@neotales/linux-libsecret/bun` — libsecret via `bun:ffi`
+- `@neotales/linux-libsecret/deno` — libsecret via `Deno.dlopen`
+- `@neotales/linux-libsecret/node` — libsecret via `node:ffi`
+- `@neotales/linux-libsecret/txiki` — txiki.js `tjs:ffi`, loaded lazily inside the async API (zero top-level await); the `*Sync` methods throw `VAEL_UNSUPPORTED_RUNTIME`
+
+The root import (`@neotales/linux-libsecret`) uses bind-once dispatch: the active backend is resolved lazily on first use and cached, so repeated calls never re-run runtime detection. On npm, conditional `exports` route the `vael`/`bun`/`deno`/`node` conditions to the matching subpath before falling back to the universal entrypoint; JSR has flat exports only, so the universal bind-once entrypoint serves every JSR consumer.
 
 ## License
 

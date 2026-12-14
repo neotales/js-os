@@ -102,7 +102,6 @@ documented unavailable error. That is a fail-closed failure, not support.
 | QuickJS-ng | ❌ | one ESM bundle; no Security.framework FFI backend |
 | workerd | ❌ | one ESM bundle; no Security.framework FFI backend |
 | txiki.js | ✅ | one ESM bundle, run with `tjs run`; macOS only, uses `tjs:ffi` |
-| ClearScript | ❌ | TypeScript graph; no Security.framework FFI backend |
 | browsers | ❌ | one ESM bundle; no Security.framework FFI backend |
 | JerryScript | ❌ | no native FFI; the test build specializes the real `ffi.ts` by removing its top-level-await backend region, and the default backend throws unavailable |
 
@@ -111,6 +110,18 @@ CoreFoundation eagerly and exposes `open`, `isOpened`, and `close`. Its binding
 table is covered by mock tests on every lane, including search/attribute error
 propagation and typed-array owner retention through the native search call. Native keychain calls require a
 macOS host; the imported scenarios never read or write a real keychain item.
+
+## Runtime subpaths
+
+Each runtime has a truly decoupled subpath that imports only the pure shared core plus that runtime's own backend — no other runtime's FFI glue is parsed or loaded:
+
+- `@neotales/darwin-keychain/vael` — guarded `vael:darwin/keychain` native module
+- `@neotales/darwin-keychain/bun` — Security.framework via `bun:ffi`
+- `@neotales/darwin-keychain/deno` — Security.framework via `Deno.dlopen`
+- `@neotales/darwin-keychain/node` — Security.framework via `node:ffi`
+- `@neotales/darwin-keychain/txiki` — txiki.js `tjs:ffi`, loaded lazily inside the async API (zero top-level await); the `*Sync` methods throw `VAEL_UNSUPPORTED_RUNTIME`
+
+The root import (`@neotales/darwin-keychain`) uses bind-once dispatch: the active backend is resolved lazily on first use and cached, so repeated calls never re-run runtime detection. On npm, conditional `exports` route the `vael`/`bun`/`deno`/`node` conditions to the matching subpath before falling back to the universal entrypoint; JSR has flat exports only, so the universal bind-once entrypoint serves every JSR consumer.
 
 ## License
 

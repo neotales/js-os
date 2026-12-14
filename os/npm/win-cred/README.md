@@ -36,7 +36,6 @@ documented unavailable error. That is a fail-closed failure, not support.
 | QuickJS-ng | ❌ | one ESM bundle; no Credential Manager FFI backend |
 | workerd | ❌ | one ESM bundle; no Credential Manager FFI backend |
 | txiki.js | ✅ | one ESM bundle, run with `tjs run`; Windows only, uses `tjs:ffi` |
-| ClearScript | ❌ | TypeScript graph; no Credential Manager FFI backend |
 | browsers | ❌ | one ESM bundle; no Credential Manager FFI backend |
 | JerryScript | ❌ | no native FFI; modules are zero-TLA and lazy, so import succeeds and operations throw a coded unavailable error |
 
@@ -133,6 +132,18 @@ calls require a Windows host; the Windows CI leg runs a read-only missing-target
 check that never lists or reads an existing credential.
 
 Credential writes require an interactive Windows logon session. OpenSSH sessions can fail with Win32 error `1312` (`ERROR_NO_SUCH_LOGON_SESSION`); validate writes from an interactive RDP or console session. The test suite never writes a credential unless a caller opts in; the imported scenarios exercise the throwing unsupported path, the pure bindings, and the read-only missing-target check.
+
+## Runtime subpaths
+
+Each runtime has a truly decoupled subpath that imports only the pure shared core plus that runtime's own backend — no other runtime's FFI glue is parsed or loaded:
+
+- `@neotales/win-cred/vael` — guarded `vael:win32/cred` native module
+- `@neotales/win-cred/bun` — Credential Manager via `bun:ffi`
+- `@neotales/win-cred/deno` — Credential Manager via `Deno.dlopen`
+- `@neotales/win-cred/node` — Credential Manager via `node:ffi`
+- `@neotales/win-cred/txiki` — txiki.js `tjs:ffi`, loaded lazily inside the async API (zero top-level await); the `*Sync` methods throw `VAEL_UNSUPPORTED_RUNTIME`
+
+The root import (`@neotales/win-cred`) uses bind-once dispatch: the active backend is resolved lazily on first use and cached, so repeated calls never re-run runtime detection. On npm, conditional `exports` route the `vael`/`bun`/`deno`/`node` conditions to the matching subpath before falling back to the universal entrypoint; JSR has flat exports only, so the universal bind-once entrypoint serves every JSR consumer.
 
 ## License
 

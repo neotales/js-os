@@ -1,7 +1,31 @@
-/** macOS Keychain vault pre-bound to the `deno` backend. @module @neotales/darwin-keychain/deno */
+/**
+ * Vault pre-bound to the Deno FFI backend.
+ *
+ * Imports only the pure vault core and the Deno backend; no other
+ * runtime's FFI glue is loaded. The backend is resolved lazily on first
+ * use and cached (bind-once).
+ *
+ * @module @neotales/darwin-keychain/deno
+ */
 import "./_dnt.polyfills.js";
-import { createVaultApi } from "./vault.js";
-const api = createVaultApi("deno");
+import { backend } from "./ffi_deno.js";
+import { createFfiVaultBackend, createVaultApiFromResolver } from "./vault_core.js";
+function probeAvailable(b) {
+    try {
+        b.getSecretBytes("__neotales_probe__", "__neotales_probe__");
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+const resolver = {
+    isAvailable: () => probeAvailable(backend),
+    resolveSync: () => createFfiVaultBackend(backend),
+    resolveAsync: async () => createFfiVaultBackend(backend),
+};
+const api = createVaultApiFromResolver(resolver);
+export const isAvailable = api.isAvailable;
 export const getSecret = api.getSecret;
 export const getSecretSync = api.getSecretSync;
 export const getSecretString = api.getSecretString;
@@ -14,5 +38,4 @@ export const listSecrets = api.listSecrets;
 export const listSecretsSync = api.listSecretsSync;
 export const listAccounts = api.listAccounts;
 export const listAccountsSync = api.listAccountsSync;
-export const isAvailable = api.isAvailable;
-export { KeychainError } from "./vault.js";
+export { KeychainError } from "./errors.js";

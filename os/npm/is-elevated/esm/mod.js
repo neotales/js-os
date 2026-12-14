@@ -7,6 +7,11 @@
  * `process.getBuiltinModule`, `Deno.dlopen`). txiki.js `tjs:ffi` is
  * async-only, so use {@linkcode isElevatedAsync} there.
  *
+ * Bind-once dispatch: the active evaluator function is resolved and cached
+ * on first use, so repeated uncached calls do not re-run the
+ * `windows()`/`vaelGetter()`/`unixUid()` detection chains. The boolean
+ * verdict itself is never cached unless `{ cache: true }` is passed.
+ *
  * @module @neotales/is-elevated
  */
 import "./_dnt.polyfills.js";
@@ -15,16 +20,20 @@ import { evalIsProcessElevated as evalDeno } from "./ffi_deno.js";
 import { evalIsProcessElevated as evalKoffi } from "./ffi_koffi.js";
 import { evalIsProcessElevated as evalNode } from "./ffi_node.js";
 import { ElevationError, elevationError } from "./errors.js";
+import { createElevationApi } from "./core.js";
 import { vaelElevationMethod } from "./vael_runtime.js";
 export { ElevationError } from "./errors.js";
+let cachedGetter;
+let getterProbed = false;
 function vaelGetter() {
-    const vael = globalThis.Vael;
-    return typeof vael?.getBuiltInModule === "function"
-        ? (specifier) => vael.getBuiltInModule(specifier)
-        : undefined;
-}
-function hasVaelAccessor() {
-    return vaelGetter() !== undefined;
+    if (!getterProbed) {
+        getterProbed = true;
+        const vael = globalThis.Vael;
+        cachedGetter = typeof vael?.getBuiltInModule === "function"
+            ? (specifier) => vael.getBuiltInModule(specifier)
+            : undefined;
+    }
+    return cachedGetter;
 }
 function windows() {
     const getter = vaelGetter();
@@ -41,27 +50,41 @@ function windows() {
     const nav = globalThis;
     return nav.navigator?.userAgentData?.platform === "Windows";
 }
-function unixUid() {
+function bindUnixUidSource() {
     const globals = globalThis;
-    if (typeof globals.process?.geteuid === "function")
-        return globals.process.geteuid();
-    if (typeof globals.process?.getuid === "function")
-        return globals.process.getuid();
-    if (typeof globals.Deno?.euid === "function")
-        return globals.Deno.euid();
-    if (typeof globals.Deno?.uid === "function")
-        return globals.Deno.uid();
-    if (typeof globals.tjs?.geteuid === "function")
-        return globals.tjs.geteuid();
-    if (typeof globals.tjs?.getuid === "function")
-        return globals.tjs.getuid();
-    return null;
+    if (typeof globals.process?.geteuid === "function") {
+        const f = globals.process.geteuid;
+        return () => f.call(globals.process);
+    }
+    if (typeof globals.process?.getuid === "function") {
+        const f = globals.process.getuid;
+        return () => f.call(globals.process);
+    }
+    if (typeof globals.Deno?.euid === "function") {
+        const f = globals.Deno.euid;
+        return () => f.call(globals.Deno);
+    }
+    if (typeof globals.Deno?.uid === "function") {
+        const f = globals.Deno.uid;
+        return () => f.call(globals.Deno);
+    }
+    if (typeof globals.tjs?.geteuid === "function") {
+        const f = globals.tjs.geteuid;
+        return () => f.call(globals.tjs);
+    }
+    if (typeof globals.tjs?.getuid === "function") {
+        const f = globals.tjs.getuid;
+        return () => f.call(globals.tjs);
+    }
+    return undefined;
+}
+function unixUid() {
+    const source = bindUnixUidSource();
+    return source === undefined ? null : source();
 }
 function isTxiki() {
     return "tjs" in globalThis;
 }
-let cachedResult;
-let probedAvailable;
 function windowsEvaluator() {
     const getter = vaelGetter();
     if (getter !== undefined) {
@@ -92,6 +115,82 @@ function windowsEvaluator() {
     }
     return undefined;
 }
+// --- Bind-once evaluator resolution (first call only) ---
+let boundEvaluator;
+let evaluatorBound = false;
+function bindEvaluator() {
+    if (evaluatorBound)
+        return boundEvaluator;
+    evaluatorBound = true;
+    if (windows()) {
+        if (isTxiki() && vaelGetter() === undefined) {
+            boundEvaluator = () => {
+                throw elevationError("VAEL_UNSUPPORTED_RUNTIME", "txiki.js FFI is async-only: use isElevatedAsync() instead of isElevated() on Windows under txiki.js.");
+            };
+            return boundEvaluator;
+        }
+        boundEvaluator = windowsEvaluator();
+        return boundEvaluator;
+    }
+    const getter = vaelGetter();
+    if (getter !== undefined) {
+        const method = vaelElevationMethod(getter);
+        if (method !== undefined) {
+            boundEvaluator = method;
+            return boundEvaluator;
+        }
+    }
+    const uidSource = bindUnixUidSource();
+    boundEvaluator = uidSource === undefined ? undefined : () => uidSource() === 0;
+    return boundEvaluator;
+}
+let txikiModulePromise;
+const resolver = {
+    isAvailable() {
+        if (windows()) {
+            if (isTxiki() && vaelGetter() === undefined)
+                return false; // sync unavailable; async works
+            const evaluator = bindEvaluator();
+            if (evaluator === undefined)
+                return false;
+            try {
+                evaluator();
+                return true;
+            }
+            catch {
+                return false;
+            }
+        }
+        // Unix: supported only when a UID source actually exists. txiki.js Unix
+        // without a UID API must not claim support while returning false. Under
+        // VaelJS the guarded vael:os/user method is the UID source.
+        if (vaelGetter() !== undefined)
+            return vaelElevationMethod(vaelGetter()) !== undefined;
+        return unixUid() !== null;
+    },
+    evaluate() {
+        const evaluator = bindEvaluator();
+        if (evaluator !== undefined)
+            return evaluator();
+        if (windows()) {
+            throw elevationError("VAEL_UNSUPPORTED_RUNTIME", "Unable to determine Windows process elevation because no usable FFI backend is available. Run Node.js >= 26 with --experimental-ffi (or install koffi), Bun, Deno with --allow-ffi, or VaelJS with vael:os/user granted.");
+        }
+        throw elevationError("VAEL_UNSUPPORTED_PLATFORM", "Unable to determine elevation: this runtime exposes no effective-UID source.");
+    },
+    async evaluateAsync() {
+        if (windows() && vaelGetter() === undefined && isTxiki()) {
+            txikiModulePromise ??= (async () => {
+                const mod = await import("./ffi_txiki.js");
+                await mod.loadTxikiFfiAsync();
+                return mod;
+            })();
+            const mod = await txikiModulePromise;
+            return mod.evalIsProcessElevated(false);
+        }
+        return resolver.evaluate();
+    },
+};
+const api = createElevationApi(resolver);
 /**
  * Returns whether elevation detection is available in the current runtime.
  *
@@ -100,48 +199,9 @@ function windowsEvaluator() {
  *
  * @returns `true` when {@linkcode isElevated} can evaluate the current process.
  */
-export function isAvailable() {
-    if (probedAvailable !== undefined)
-        return probedAvailable;
-    probedAvailable = computeAvailable();
-    return probedAvailable;
-}
-function computeAvailable() {
-    if (windows()) {
-        if (isTxiki() && vaelGetter() === undefined)
-            return false; // sync unavailable; async works
-        const evaluator = windowsEvaluator();
-        if (evaluator === undefined)
-            return false;
-        try {
-            evaluator();
-            return true;
-        }
-        catch {
-            return false;
-        }
-    }
-    // Unix: supported only when a UID source actually exists. txiki.js Unix
-    // without a UID API must not claim support while returning false. Under
-    // VaelJS the guarded vael:os/user method is the UID source.
-    if (vaelGetter() !== undefined)
-        return vaelElevationMethod(vaelGetter()) !== undefined;
-    return unixUid() !== null;
-}
+export const isAvailable = api.isAvailable;
 /** @deprecated Use {@linkcode isAvailable}. */
-export function isElevatedAvailable() {
-    return isAvailable();
-}
-function normalizeOptions(options) {
-    if (typeof options === "boolean")
-        return { cache: options };
-    if (options === undefined)
-        return { cache: false };
-    if (typeof options !== "object" || options === null) {
-        throw new TypeError("isElevated options must be a boolean or an options object");
-    }
-    return { cache: options.cache === true };
-}
+export const isElevatedAvailable = api.isElevatedAvailable;
 /**
  * Reports whether the current process is running with elevated privileges.
  *
@@ -160,35 +220,7 @@ function normalizeOptions(options) {
  *   console.log("The process is elevated.");
  * }
  */
-export function isElevated(options) {
-    const { cache } = normalizeOptions(options);
-    if (cache && cachedResult !== undefined)
-        return cachedResult;
-    let result;
-    if (windows()) {
-        if (isTxiki() && vaelGetter() === undefined) {
-            throw elevationError("VAEL_UNSUPPORTED_RUNTIME", "txiki.js FFI is async-only: use isElevatedAsync() instead of isElevated() on Windows under txiki.js.");
-        }
-        const evaluator = windowsEvaluator();
-        if (evaluator === undefined) {
-            throw elevationError("VAEL_UNSUPPORTED_RUNTIME", "Unable to determine Windows process elevation because no usable FFI backend is available. Run Node.js >= 26 with --experimental-ffi (or install koffi), Bun, Deno with --allow-ffi, or VaelJS with vael:os/user granted.");
-        }
-        result = evaluator();
-    }
-    else if (vaelGetter() !== undefined && vaelElevationMethod(vaelGetter()) !== undefined) {
-        result = vaelElevationMethod(vaelGetter())();
-    }
-    else {
-        const uid = unixUid();
-        if (uid === null) {
-            throw elevationError("VAEL_UNSUPPORTED_PLATFORM", "Unable to determine elevation: this runtime exposes no effective-UID source.");
-        }
-        result = uid === 0;
-    }
-    if (cache)
-        cachedResult = result;
-    return result;
-}
+export const isElevated = api.isElevated;
 /**
  * Asynchronously reports whether the current process is elevated.
  *
@@ -198,18 +230,4 @@ export function isElevated(options) {
  * @param options See {@linkcode isElevated}.
  * @returns Promise resolving to whether the process is elevated.
  */
-export async function isElevatedAsync(options) {
-    const { cache } = normalizeOptions(options);
-    if (cache && cachedResult !== undefined)
-        return cachedResult;
-    if (windows() && vaelGetter() === undefined && isTxiki()) {
-        const specifier = "./ffi_txiki.ts";
-        const mod = await import(/* @vite-ignore */ specifier);
-        await mod.loadTxikiFfiAsync();
-        const result = mod.evalIsProcessElevated(false);
-        if (cache)
-            cachedResult = result;
-        return result;
-    }
-    return isElevated(options);
-}
+export const isElevatedAsync = api.isElevatedAsync;

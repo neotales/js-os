@@ -46,6 +46,12 @@ For library use, install `@neotales/is-elevated` from JSR or npm and import its 
 function. The platform-specific storage packages are listed in the package READMEs; they require
 their native OS dependencies and are not substitutes for a portable mock.
 
+Every package ships decoupled single-runtime subpaths (`./vael`, `./bun`, `./deno`, `./node`,
+`./txiki`) that import only the pure shared core plus their own backend, a universal root
+entrypoint with bind-once dispatch (the backend is resolved lazily on first use and cached),
+and npm conditional `exports` that route `vael`/`bun`/`deno`/`node` to the matching subpath
+before falling back to the universal entrypoint.
+
 ## Tests
 
 ```sh
@@ -67,7 +73,7 @@ the OS adapters' unsupported-platform behavior is tested where their own tests
 cover it. No credential-store or registry mutation tests should be enabled.
 
 `vjs test:matrix` attempts the legacy Bun, async, Node, Deno, Ende, workerd,
-QuickJS-ng, txiki.js, ClearScript, JerryScript and browser lanes, followed by
+QuickJS-ng, txiki.js, JerryScript and browser lanes, followed by
 both VaelJS configurations. Each lane has its own launcher timeout; unavailable
 tools remain failures and the matrix exits non-zero rather than treating them
 as passed.
@@ -90,13 +96,13 @@ output, status, selected lanes/packages and timeout to
 Matrix results, Linux x86-64 (P = passed with capability/platform skips;
 F = failed; U = unavailable):
 
-| Package | Bun | Async | Node | Deno | Ende | QuickJS | workerd | txiki | ClearScript | JerryScript | Chromium | Firefox | WebKit | VaelJS compat | VaelJS native |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| darwin-keychain | P | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
-| is-elevated | P | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
-| linux-libsecret | P | P | P | P | P | P | P | P | P | P | P | P | U | F | P |
-| win-cred | P | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
-| win-registry | P | P | P | P | P | P | P | P | P | P | P | P | U | F | P |
+| Package | Bun | Async | Node | Deno | Ende | QuickJS | workerd | txiki | JerryScript | Chromium | Firefox | WebKit | VaelJS compat | VaelJS native |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| darwin-keychain | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
+| is-elevated | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
+| linux-libsecret | P | P | P | P | P | P | P | P | P | P | P | U | F | P |
+| win-cred | P | P | P | P | P | P | P | P | P | P | P | U | P | P |
+| win-registry | P | P | P | P | P | P | P | P | P | P | P | U | F | P |
 
 Historical full-runtime aggregate: 69 passed with skips, 5 unavailable, 1 failed. All five
 unavailable results are WebKit for missing host libraries. The remaining
@@ -108,14 +114,14 @@ Per-package/per-lane pass and skip counts and full output are in
 `U` for WebKit is specifically `not run webkit: host browser libraries are
 missing`; Playwright reports missing `libicu74` and `libxml2`. The lane exits
 nonzero and the matrix records it as unavailable, not a pass. Other lanes
-completed through their actual runtime; workerd, browser, and ClearScript suite
+completed through their actual runtime; workerd and browser suite
 completion markers and counts are included in the JSON.
 
 The runtimes used were Bun 1.4.5, Node 26.15.0, Deno 2.9.9, Ende 2026.11.06,
 QuickJS-ng 0.18.0, workerd 1.20261109.1, txiki.js v26.11.0, Playwright 1.65.0
 (system Chromium 159.0.8154.58; Playwright Firefox 159.0, build 1572;
 WebKit build 2388), JerryScript 3.0.0,
-ClearScript 7.5.0 on .NET SDK 11.0.100, and the historical VaelJS alpha.15 run. WebKit used
+and the historical VaelJS alpha.15 run. WebKit used
 the cached Playwright build but could not launch without the host libraries.
 
 The historical runtime lanes are real runtimes, not mocks. Their test contents are mixed:

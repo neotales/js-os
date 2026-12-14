@@ -1,7 +1,31 @@
-/** Linux libsecret vault pre-bound to the `bun` backend. @module @neotales/linux-libsecret/bun */
+/**
+ * Vault pre-bound to the Bun FFI backend.
+ *
+ * Imports only the pure vault core and the Bun backend; no other
+ * runtime's FFI glue is loaded. The backend is resolved lazily on first
+ * use and cached (bind-once).
+ *
+ * @module @neotales/linux-libsecret/bun
+ */
 import "./_dnt.polyfills.js";
-import { createVaultApi } from "./vault.js";
-const api = createVaultApi("bun");
+import { backend } from "./ffi_bun.js";
+import { createFfiVaultBackend, createVaultApiFromResolver } from "./vault_core.js";
+function probeAvailable(b) {
+    try {
+        b.secretSchemaNew("org.freedesktop.Secret.Generic", 0, "service", 0, "account", 0, null);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+const resolver = {
+    isAvailable: () => probeAvailable(backend),
+    resolveSync: () => createFfiVaultBackend(backend),
+    resolveAsync: async () => createFfiVaultBackend(backend),
+};
+const api = createVaultApiFromResolver(resolver);
+export const isAvailable = api.isAvailable;
 export const getSecret = api.getSecret;
 export const getSecretSync = api.getSecretSync;
 export const getSecretString = api.getSecretString;
@@ -14,5 +38,4 @@ export const listSecrets = api.listSecrets;
 export const listSecretsSync = api.listSecretsSync;
 export const listAccounts = api.listAccounts;
 export const listAccountsSync = api.listAccountsSync;
-export const isAvailable = api.isAvailable;
-export { LibsecretError } from "./vault.js";
+export { LibsecretError } from "./errors.js";

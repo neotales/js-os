@@ -12,6 +12,33 @@ All five packages (`darwin-keychain`, `is-elevated`, `linux-libsecret`,
 is the first post-split family release and it is **not** drop-in compatible
 with `0.0.0` / `0.1.0-alpha.0`. Read this guide before upgrading.
 
+### Decoupled runtime subpaths, bind-once dispatch, and ClearScript retirement
+
+All five packages now ship truly decoupled single-runtime subpaths
+(`./vael`, `./bun`, `./deno`, `./node`, `./txiki`) that import only the pure
+shared core (`vault_core.ts` / `registry_core.ts` / `core.ts`) plus their own
+runtime's backend adapter — importing `@neotales/<pkg>/vael` (or any other
+single-runtime subpath) no longer parses sibling runtimes' FFI glue through
+the old multi-backend barrels. `is-elevated` and `win-registry` gain the
+`./bun`, `./deno`, `./node`, and `./txiki` subpaths they were missing, and
+`is-elevated/vael` now also exports `isElevatedAvailable()`.
+
+The universal root entrypoint (`mod.ts`) keeps the exact same public API but
+now uses bind-once dispatch: the active backend/evaluator is resolved lazily
+on first use and cached, so repeated uncached calls (notably
+`isElevated()`) do not re-run runtime-detection chains. `{ cache: true }`
+remains the only opt-in verdict cache. On npm, the generated
+`package.json` `exports["."]` is now a conditional object keyed
+`vael` → `bun` → `deno` → `node` → `import` → `default`, routing each
+runtime to its decoupled subpath and every other host to the universal
+bind-once entrypoint; explicit subpaths are unchanged. A static
+import-graph isolation gate (`vjs check:source-hygiene`) and expanded
+`check:packages` conditional-exports verification guard this shape.
+
+ClearScript support is retired (the `clearscript` test lane, host project,
+and runtime-table rows are removed) in favor of VaelJS .NET support as the
+.NET embedding path.
+
 ### Pre-1.0 Breaking Changes & Migration Guide
 
 #### 1. Async-first API, with explicit `*Sync` twins

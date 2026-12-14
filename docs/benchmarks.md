@@ -5,11 +5,11 @@ Measured baseline for the five OS packages (`darwin-keychain`, `is-elevated`,
 Every number below is measured on the host that produced this file; values a
 runtime does not expose are shown as `—`, never estimated.
 
-- Generated: 2026-12-14T00:27:32.893Z
-- Tier: `full` · Cold-import reps: 5
+- Generated: 2026-12-14T02:53:14.993Z
+- Tier: `fast` · Cold-import reps: 5
 - CPU: Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz (12 logical cores)
 - OS: Omarchy — Linux 7.3.6-17-omarchy x86_64
-- Reproduce: `BENCH_TIER=full BENCH_RUNTIMES=vjs,vjs-lite,bun,node,deno BENCH_COLD_REPS=5 vjs eng/bench.vts`
+- Reproduce: `BENCH_TIER=fast BENCH_RUNTIMES=vjs,vjs-lite,bun,node,deno BENCH_COLD_REPS=5 vjs eng/bench.vts`
 
 ## Runtimes
 
@@ -30,11 +30,11 @@ show imports do no top-level await / FFI / store work. Full samples are in
 
 | Package | vjs | vjs-lite | bun | node | deno |
 | --- | --- | --- | --- | --- | --- |
-| darwin-keychain | 3.95 ms | 3.47 ms | 5.71 ms | 13.73 ms | 7.02 ms |
-| is-elevated | 2.32 ms | 1.69 ms | 3.31 ms | 5.73 ms | 4.95 ms |
-| linux-libsecret | 3.67 ms | 4.13 ms | 5.06 ms | 11.10 ms | 5.70 ms |
-| win-cred | 3.54 ms | 3.26 ms | 4.71 ms | 7.15 ms | 5.79 ms |
-| win-registry | 4.33 ms | 4.49 ms | 5.12 ms | 9.56 ms | 6.62 ms |
+| darwin-keychain | 5.69 ms | 6.94 ms | 9.35 ms | 12.79 ms | 10.85 ms |
+| is-elevated | 3.49 ms | 3.29 ms | 7.63 ms | 9.23 ms | 10.93 ms |
+| linux-libsecret | 5.36 ms | 7.14 ms | 11.28 ms | 18.31 ms | 14.23 ms |
+| win-cred | 5.15 ms | 6.62 ms | 9.84 ms | 11.95 ms | 8.51 ms |
+| win-registry | 5.63 ms | 8.33 ms | 10.42 ms | 12.88 ms | 10.26 ms |
 
 ## Hot micro-benchmarks
 
@@ -46,176 +46,176 @@ store, or registry is touched). `ops/sec` is the median of measured batches;
 
 | Case | Runtime | ops/sec | p50 µs/op | p95 µs/op | MiB/s |
 | --- | --- | ---: | ---: | ---: | ---: |
-| retain-alive | vjs | 13,921,480 | 0.3 | 0.3 | 5098.20 |
-| retaining | vjs | 12,815,203 | 0.3 | 0.3 | 3128.71 |
-| handle-construct-valueof | vjs | 1,660,737 | 0.8 | 1.2 | — |
-| input-validation-reject | vjs | 197,975 | 5.4 | 7.1 | — |
-| is-available | vjs | 11,779,187 | 0.3 | 0.8 | — |
-| retain-alive | vjs-lite | 423,092 | 2.4 | 4.2 | 154.94 |
-| retaining | vjs-lite | 426,777 | 2.2 | 2.9 | 104.19 |
-| handle-construct-valueof | vjs-lite | 299,802 | 3.6 | 5.8 | — |
-| input-validation-reject | vjs-lite | 156,458 | 6.1 | 7.2 | — |
-| is-available | vjs-lite | 406,758 | 2.6 | 6.9 | — |
-| retain-alive | bun | 4,253,320 | 0.2 | 0.3 | 1557.61 |
-| retaining | bun | 8,771,641 | 0.1 | 0.2 | 2141.51 |
-| handle-construct-valueof | bun | 4,063,865 | 0.1 | 0.4 | — |
-| input-validation-reject | bun | 824,532 | 0.8 | 2.7 | — |
-| is-available | bun | 1,073,485 | 0.8 | 3.3 | — |
-| retain-alive | node | 6,018,618 | 0.1 | 0.4 | 2204.08 |
-| retaining | node | 9,826,082 | 0.2 | 0.3 | 2398.95 |
-| handle-construct-valueof | node | 753,651 | 1.0 | 1.2 | — |
-| input-validation-reject | node | 216,711 | 5.7 | 10.2 | — |
-| is-available | node | 191,052 | 6.1 | 8.1 | — |
-| retain-alive | deno | 13,934,704 | 0.2 | 0.2 | 5103.04 |
-| retaining | deno | 13,269,798 | 0.1 | 0.2 | 3239.70 |
-| handle-construct-valueof | deno | 1,379,809 | 0.8 | 2.1 | — |
-| input-validation-reject | deno | 191,354 | 5.6 | 7.3 | — |
-| is-available | deno | 142,829 | 6.7 | 14.4 | — |
+| retain-alive | vjs | 13,121,829 | 0.6 | 0.9 | 4805.36 |
+| retaining | vjs | 11,243,100 | 0.3 | 0.4 | 2744.90 |
+| handle-construct-valueof | vjs | 1,446,816 | 0.9 | 1.3 | — |
+| input-validation-reject | vjs | 147,916 | 7.6 | 12.7 | — |
+| is-available | vjs | 14,952,196 | 0.3 | 0.4 | — |
+| retain-alive | vjs-lite | 129,024 | 7.1 | 10.8 | 47.25 |
+| retaining | vjs-lite | 131,371 | 6.9 | 21.7 | 32.07 |
+| handle-construct-valueof | vjs-lite | 122,907 | 11.8 | 18.8 | — |
+| input-validation-reject | vjs-lite | 60,874 | 12.3 | 19.6 | — |
+| is-available | vjs-lite | 202,518 | 7.3 | 13.1 | — |
+| retain-alive | bun | 5,262,226 | 0.3 | 0.5 | 1927.08 |
+| retaining | bun | 5,535,510 | 0.1 | 0.2 | 1351.44 |
+| handle-construct-valueof | bun | 2,166,390 | 0.3 | 0.8 | — |
+| input-validation-reject | bun | 892,797 | 0.8 | 2.7 | — |
+| is-available | bun | 656,192 | 4.1 | 8.7 | — |
+| retain-alive | node | 8,430,804 | 0.2 | 0.2 | 3087.45 |
+| retaining | node | 8,703,387 | 0.2 | 0.2 | 2124.85 |
+| handle-construct-valueof | node | 847,490 | 0.9 | 1.0 | — |
+| input-validation-reject | node | 125,123 | 6.6 | 12.8 | — |
+| is-available | node | 106,106 | 8.2 | 11.4 | — |
+| retain-alive | deno | 10,831,211 | 0.2 | 0.5 | 3966.51 |
+| retaining | deno | 8,322,323 | 0.3 | 0.3 | 2031.82 |
+| handle-construct-valueof | deno | 589,106 | 1.4 | 2.1 | — |
+| input-validation-reject | deno | 110,957 | 7.8 | 15.5 | — |
+| is-available | deno | 79,013 | 8.7 | 12.7 | — |
 
 ### is-elevated
 
 | Case | Runtime | ops/sec | p50 µs/op | p95 µs/op | MiB/s |
 | --- | --- | ---: | ---: | ---: | ---: |
-| check-uncached | vjs | 271,036 | 3.0 | 5.9 | — |
-| check-cached | vjs | 17,563,179 | 0.4 | 0.4 | — |
-| is-available | vjs | 12,384,135 | 0.3 | 1.1 | — |
-| check-uncached | vjs-lite | 172,557 | 5.9 | 8.2 | — |
-| check-cached | vjs-lite | 431,811 | 4.2 | 6.1 | — |
-| is-available | vjs-lite | 316,107 | 2.3 | 3.7 | — |
-| check-uncached | bun | 1,602,599 | 0.6 | 0.7 | — |
-| check-cached | bun | 12,262,212 | 0.1 | 0.1 | — |
-| is-available | bun | 13,376,505 | 0.1 | 0.1 | — |
-| check-uncached | node | 1,123,055 | 2.3 | 2.8 | — |
-| check-cached | node | 8,609,520 | 0.5 | 0.5 | — |
-| is-available | node | 13,193,430 | 0.1 | 0.2 | — |
-| check-uncached | deno | 1,098,754 | 1.6 | 2.0 | — |
-| check-cached | deno | 15,440,213 | 0.2 | 0.2 | — |
-| is-available | deno | 21,032,750 | 0.1 | 0.1 | — |
+| check-uncached | vjs | 528,658 | 3.1 | 5.0 | — |
+| check-cached | vjs | 13,894,416 | 0.5 | 1.0 | — |
+| is-available | vjs | 14,392,482 | 0.2 | 0.5 | — |
+| check-uncached | vjs-lite | 320,833 | 2.9 | 4.6 | — |
+| check-cached | vjs-lite | 456,227 | 2.1 | 2.9 | — |
+| is-available | vjs-lite | 559,721 | 2.1 | 5.4 | — |
+| check-uncached | bun | 995,227 | 1.2 | 2.2 | — |
+| check-cached | bun | 7,255,193 | 0.2 | 0.2 | — |
+| is-available | bun | 8,988,478 | 0.2 | 0.4 | — |
+| check-uncached | node | 817,135 | 1.4 | 1.9 | — |
+| check-cached | node | 8,025,437 | 0.8 | 1.1 | — |
+| is-available | node | 7,282,388 | 0.2 | 0.3 | — |
+| check-uncached | deno | 1,144,934 | 1.3 | 1.9 | — |
+| check-cached | deno | 14,111,503 | 0.4 | 0.5 | — |
+| is-available | deno | 10,831,867 | 0.2 | 0.2 | — |
 
 ### linux-libsecret
 
 | Case | Runtime | ops/sec | p50 µs/op | p95 µs/op | MiB/s |
 | --- | --- | ---: | ---: | ---: | ---: |
-| abi-guard | vjs | 10,568,023 | 0.3 | 0.4 | — |
-| abi-detect | vjs | 515,828 | 2.2 | 5.1 | — |
-| utf8-cstring-encode | vjs | 43,867 | 34.8 | 99.3 | 16.06 |
-| utf8-decode | vjs | 84,367 | 9.7 | 19.7 | 30.90 |
-| secret-text-decode | vjs | 75,875 | 26.0 | 70.1 | 27.79 |
-| read-gsize | vjs | 1,584,604 | 0.5 | 0.6 | 12.09 |
-| copy-exact-bytes | vjs | 208,442 | 4.5 | 5.8 | 25.44 |
-| abi-guard | vjs-lite | 617,331 | 1.6 | 2.7 | — |
-| abi-detect | vjs-lite | 139,933 | 6.5 | 15.3 | — |
-| utf8-cstring-encode | vjs-lite | 7,955 | 122.0 | 198.7 | 2.91 |
-| utf8-decode | vjs-lite | 11,339 | 82.0 | 118.0 | 4.15 |
-| secret-text-decode | vjs-lite | 6,934 | 135.4 | 209.0 | 2.54 |
-| read-gsize | vjs-lite | 466,740 | 2.1 | 2.4 | 3.56 |
-| copy-exact-bytes | vjs-lite | 25,201 | 36.7 | 53.4 | 3.08 |
-| abi-guard | bun | 6,782,685 | 0.2 | 0.2 | — |
-| abi-detect | bun | 1,587,217 | 0.5 | 0.8 | — |
-| utf8-cstring-encode | bun | 162,377 | 8.0 | 10.6 | 59.46 |
-| utf8-decode | bun | 179,434 | 4.5 | 7.6 | 65.71 |
-| secret-text-decode | bun | 80,699 | 12.3 | 21.1 | 29.55 |
-| read-gsize | bun | 4,879,492 | 0.2 | 0.3 | 37.23 |
-| copy-exact-bytes | bun | 571,049 | 2.5 | 3.4 | 69.71 |
-| abi-guard | node | 12,200,681 | 0.1 | 0.1 | — |
-| abi-detect | node | 480,915 | 0.9 | 1.6 | — |
-| utf8-cstring-encode | node | 61,319 | 15.6 | 31.1 | 22.46 |
-| utf8-decode | node | 111,883 | 8.3 | 11.4 | 40.97 |
-| secret-text-decode | node | 76,277 | 21.5 | 29.1 | 27.93 |
-| read-gsize | node | 3,292,559 | 0.3 | 0.5 | 25.12 |
-| copy-exact-bytes | node | 148,827 | 9.9 | 11.8 | 18.17 |
-| abi-guard | deno | 15,933,039 | 0.2 | 0.3 | — |
-| abi-detect | deno | 511,064 | 0.8 | 1.0 | — |
-| utf8-cstring-encode | deno | 74,939 | 12.2 | 19.6 | 27.44 |
-| utf8-decode | deno | 128,117 | 7.3 | 9.3 | 46.92 |
-| secret-text-decode | deno | 111,142 | 8.8 | 13.0 | 40.70 |
-| read-gsize | deno | 4,487,027 | 0.3 | 0.4 | 34.23 |
-| copy-exact-bytes | deno | 215,906 | 4.6 | 11.2 | 26.36 |
+| abi-guard | vjs | 16,699,051 | 0.3 | 0.3 | — |
+| abi-detect | vjs | 519,665 | 1.0 | 2.3 | — |
+| utf8-cstring-encode | vjs | 68,679 | 14.9 | 24.3 | 25.15 |
+| utf8-decode | vjs | 93,548 | 8.9 | 11.3 | 34.26 |
+| secret-text-decode | vjs | 97,239 | 9.3 | 12.1 | 35.61 |
+| read-gsize | vjs | 3,957,354 | 0.5 | 0.7 | 30.19 |
+| copy-exact-bytes | vjs | 208,356 | 4.8 | 5.9 | 25.43 |
+| abi-guard | vjs-lite | 419,604 | 2.2 | 3.4 | — |
+| abi-detect | vjs-lite | 80,088 | 11.8 | 22.3 | — |
+| utf8-cstring-encode | vjs-lite | 3,112 | 301.3 | 572.0 | 1.14 |
+| utf8-decode | vjs-lite | 4,566 | 302.8 | 554.5 | 1.67 |
+| secret-text-decode | vjs-lite | 2,799 | 294.3 | 572.7 | 1.02 |
+| read-gsize | vjs-lite | 173,823 | 8.2 | 14.0 | 1.33 |
+| copy-exact-bytes | vjs-lite | 8,027 | 116.6 | 163.7 | 0.98 |
+| abi-guard | bun | 8,833,792 | 0.1 | 0.2 | — |
+| abi-detect | bun | 625,809 | 1.2 | 2.9 | — |
+| utf8-cstring-encode | bun | 175,180 | 5.1 | 6.4 | 64.15 |
+| utf8-decode | bun | 153,531 | 5.8 | 9.3 | 56.22 |
+| secret-text-decode | bun | 65,600 | 14.8 | 26.5 | 24.02 |
+| read-gsize | bun | 2,674,816 | 0.4 | 0.7 | 20.41 |
+| copy-exact-bytes | bun | 479,496 | 1.6 | 4.6 | 58.53 |
+| abi-guard | node | 12,088,922 | 0.1 | 0.1 | — |
+| abi-detect | node | 423,865 | 1.1 | 7.2 | — |
+| utf8-cstring-encode | node | 33,103 | 23.8 | 41.0 | 12.12 |
+| utf8-decode | node | 66,136 | 13.2 | 18.5 | 24.22 |
+| secret-text-decode | node | 48,968 | 16.9 | 33.7 | 17.93 |
+| read-gsize | node | 2,262,227 | 0.5 | 0.5 | 17.26 |
+| copy-exact-bytes | node | 115,766 | 7.6 | 9.9 | 14.13 |
+| abi-guard | deno | 8,905,382 | 0.2 | 0.2 | — |
+| abi-detect | deno | 414,702 | 1.0 | 1.7 | — |
+| utf8-cstring-encode | deno | 61,998 | 14.5 | 23.9 | 22.70 |
+| utf8-decode | deno | 92,764 | 9.8 | 13.5 | 33.97 |
+| secret-text-decode | deno | 80,839 | 10.7 | 12.0 | 29.60 |
+| read-gsize | deno | 3,303,944 | 0.4 | 0.6 | 25.21 |
+| copy-exact-bytes | deno | 142,473 | 8.8 | 10.1 | 17.39 |
 
 ### win-cred
 
 | Case | Runtime | ops/sec | p50 µs/op | p95 µs/op | MiB/s |
 | --- | --- | ---: | ---: | ---: | ---: |
-| target-format | vjs | 1,173,919 | 0.9 | 1.0 | — |
-| target-parse | vjs | 731,577 | 1.6 | 2.9 | — |
-| utf16le-encode | vjs | 47,822 | 18.5 | 25.4 | 23.44 |
-| utf16le-decode | vjs | 80,028 | 10.5 | 21.2 | 39.23 |
-| target-format | vjs-lite | 90,789 | 10.0 | 13.4 | — |
-| target-parse | vjs-lite | 58,816 | 15.3 | 44.5 | — |
-| utf16le-encode | vjs-lite | 6,727 | 143.8 | 253.0 | 3.30 |
-| utf16le-decode | vjs-lite | 7,399 | 126.5 | 187.7 | 3.63 |
-| target-format | bun | 2,191,151 | 0.5 | 0.6 | — |
-| target-parse | bun | 902,101 | 0.9 | 1.3 | — |
-| utf16le-encode | bun | 181,400 | 4.8 | 6.6 | 88.92 |
-| utf16le-decode | bun | 124,368 | 7.4 | 12.6 | 60.96 |
-| target-format | node | 1,128,219 | 0.9 | 1.5 | — |
-| target-parse | node | 761,968 | 1.2 | 1.3 | — |
-| utf16le-encode | node | 54,479 | 17.7 | 32.2 | 26.70 |
-| utf16le-decode | node | 146,022 | 6.4 | 8.2 | 71.58 |
-| target-format | deno | 1,102,282 | 4.8 | 5.0 | — |
-| target-parse | deno | 764,063 | 1.2 | 2.7 | — |
-| utf16le-encode | deno | 60,826 | 16.5 | 18.7 | 29.82 |
-| utf16le-decode | deno | 151,680 | 6.9 | 14.3 | 74.35 |
+| target-format | vjs | 1,398,367 | 1.0 | 1.7 | — |
+| target-parse | vjs | 797,567 | 1.4 | 1.6 | — |
+| utf16le-encode | vjs | 55,842 | 17.0 | 20.7 | 27.37 |
+| utf16le-decode | vjs | 88,264 | 12.4 | 17.3 | 43.27 |
+| target-format | vjs-lite | 85,414 | 10.8 | 15.0 | — |
+| target-parse | vjs-lite | 52,409 | 16.5 | 24.5 | — |
+| utf16le-encode | vjs-lite | 5,540 | 174.2 | 269.7 | 2.72 |
+| utf16le-decode | vjs-lite | 5,431 | 165.6 | 243.5 | 2.66 |
+| target-format | bun | 1,804,544 | 0.6 | 0.7 | — |
+| target-parse | bun | 845,005 | 1.1 | 1.6 | — |
+| utf16le-encode | bun | 154,220 | 6.1 | 9.5 | 75.60 |
+| utf16le-decode | bun | 158,389 | 5.4 | 9.8 | 77.64 |
+| target-format | node | 945,832 | 1.1 | 2.3 | — |
+| target-parse | node | 593,711 | 1.5 | 1.6 | — |
+| utf16le-encode | node | 41,072 | 33.8 | 44.8 | 20.13 |
+| utf16le-decode | node | 125,081 | 13.4 | 17.7 | 61.31 |
+| target-format | deno | 1,233,971 | 0.8 | 0.9 | — |
+| target-parse | deno | 749,393 | 1.3 | 1.5 | — |
+| utf16le-encode | deno | 49,724 | 20.3 | 34.7 | 24.37 |
+| utf16le-decode | deno | 112,965 | 7.4 | 16.7 | 55.37 |
 
 ### win-registry
 
 | Case | Runtime | ops/sec | p50 µs/op | p95 µs/op | MiB/s |
 | --- | --- | ---: | ---: | ---: | ---: |
-| parse-registry-path | vjs | 443,230 | 3.6 | 5.9 | — |
-| utf16le-encode-reg-sz | vjs | 47,330 | 15.7 | 26.0 | 46.31 |
-| utf16le-decode-reg-sz | vjs | 38,711 | 23.9 | 46.7 | 37.88 |
-| reg-multi-sz-encode | vjs | 57,830 | 15.7 | 25.1 | 20.41 |
-| reg-multi-sz-decode | vjs | 91,982 | 18.9 | 29.1 | 32.46 |
-| reg-dword-encode | vjs | 8,882,661 | 0.6 | 0.9 | 33.88 |
-| reg-dword-decode | vjs | 13,234,280 | 0.7 | 1.0 | 50.48 |
-| reg-qword-encode | vjs | 2,275,252 | 0.7 | 1.6 | 17.36 |
-| reg-qword-decode | vjs | 2,659,424 | 0.6 | 1.4 | 20.29 |
-| query-value-decode | vjs | 70,882 | 9.9 | 16.3 | 17.31 |
-| parse-registry-path | vjs-lite | 33,623 | 26.2 | 38.3 | — |
-| utf16le-encode-reg-sz | vjs-lite | 3,376 | 279.1 | 367.9 | 3.30 |
-| utf16le-decode-reg-sz | vjs-lite | 3,918 | 238.1 | 287.7 | 3.83 |
-| reg-multi-sz-encode | vjs-lite | 9,295 | 103.1 | 159.2 | 3.28 |
-| reg-multi-sz-decode | vjs-lite | 9,810 | 98.5 | 159.1 | 3.46 |
-| reg-dword-encode | vjs-lite | 493,173 | 2.1 | 3.0 | 1.88 |
-| reg-dword-decode | vjs-lite | 571,162 | 1.8 | 2.3 | 2.18 |
-| reg-qword-encode | vjs-lite | 147,175 | 6.3 | 8.9 | 1.12 |
-| reg-qword-decode | vjs-lite | 174,762 | 7.0 | 8.7 | 1.33 |
-| query-value-decode | vjs-lite | 15,420 | 63.1 | 147.5 | 3.76 |
-| parse-registry-path | bun | 614,491 | 1.4 | 1.9 | — |
-| utf16le-encode-reg-sz | bun | 112,918 | 10.5 | 25.2 | 110.49 |
-| utf16le-decode-reg-sz | bun | 58,040 | 13.6 | 22.5 | 56.79 |
-| reg-multi-sz-encode | bun | 300,799 | 2.9 | 4.7 | 106.14 |
-| reg-multi-sz-decode | bun | 127,476 | 6.1 | 12.7 | 44.98 |
-| reg-dword-encode | bun | 8,429,094 | 0.1 | 0.2 | 32.15 |
-| reg-dword-decode | bun | 8,765,542 | 0.1 | 0.2 | 33.44 |
-| reg-qword-encode | bun | 1,396,574 | 0.6 | 1.0 | 10.66 |
-| reg-qword-decode | bun | 1,838,341 | 0.9 | 1.6 | 14.03 |
-| query-value-decode | bun | 173,344 | 5.2 | 8.0 | 42.32 |
-| parse-registry-path | node | 440,597 | 1.9 | 2.9 | — |
-| utf16le-encode-reg-sz | node | 44,933 | 18.7 | 27.8 | 43.97 |
-| utf16le-decode-reg-sz | node | 41,815 | 19.7 | 43.1 | 40.91 |
-| reg-multi-sz-encode | node | 57,210 | 15.6 | 22.4 | 20.19 |
-| reg-multi-sz-decode | node | 87,721 | 11.7 | 19.2 | 30.95 |
-| reg-dword-encode | node | 11,029,008 | 0.1 | 0.3 | 42.07 |
-| reg-dword-decode | node | 12,036,193 | 0.1 | 0.1 | 45.91 |
-| reg-qword-encode | node | 1,965,950 | 0.5 | 0.5 | 15.00 |
-| reg-qword-decode | node | 2,627,593 | 0.4 | 0.5 | 20.05 |
-| query-value-decode | node | 89,622 | 9.8 | 17.9 | 21.88 |
-| parse-registry-path | deno | 344,557 | 3.9 | 4.8 | — |
-| utf16le-encode-reg-sz | deno | 31,256 | 17.1 | 33.3 | 30.58 |
-| utf16le-decode-reg-sz | deno | 74,337 | 11.7 | 16.4 | 72.74 |
-| reg-multi-sz-encode | deno | 235,707 | 4.0 | 7.2 | 83.17 |
-| reg-multi-sz-decode | deno | 142,318 | 6.1 | 7.0 | 50.22 |
-| reg-dword-encode | deno | 8,578,993 | 0.4 | 0.4 | 32.73 |
-| reg-dword-decode | deno | 7,253,459 | 0.2 | 0.3 | 27.67 |
-| reg-qword-encode | deno | 2,300,831 | 0.4 | 0.6 | 17.55 |
-| reg-qword-decode | deno | 3,312,126 | 0.3 | 0.5 | 25.27 |
-| query-value-decode | deno | 99,301 | 8.1 | 14.3 | 24.24 |
+| parse-registry-path | vjs | 598,497 | 1.9 | 2.7 | — |
+| utf16le-encode-reg-sz | vjs | 69,644 | 14.1 | 18.7 | 68.14 |
+| utf16le-decode-reg-sz | vjs | 47,947 | 20.3 | 26.1 | 46.91 |
+| reg-multi-sz-encode | vjs | 69,374 | 12.1 | 15.1 | 24.48 |
+| reg-multi-sz-decode | vjs | 124,008 | 7.3 | 11.3 | 43.76 |
+| reg-dword-encode | vjs | 14,418,454 | 0.3 | 0.4 | 55.00 |
+| reg-dword-decode | vjs | 13,859,052 | 0.3 | 0.5 | 52.87 |
+| reg-qword-encode | vjs | 1,833,993 | 0.8 | 1.0 | 13.99 |
+| reg-qword-decode | vjs | 2,066,558 | 0.8 | 1.1 | 15.77 |
+| query-value-decode | vjs | 75,559 | 10.1 | 21.4 | 18.45 |
+| parse-registry-path | vjs-lite | 22,233 | 43.5 | 64.0 | — |
+| utf16le-encode-reg-sz | vjs-lite | 1,706 | 528.5 | 1249.1 | 1.67 |
+| utf16le-decode-reg-sz | vjs-lite | 2,459 | 358.0 | 443.5 | 2.41 |
+| reg-multi-sz-encode | vjs-lite | 6,656 | 131.7 | 162.2 | 2.35 |
+| reg-multi-sz-decode | vjs-lite | 10,126 | 95.1 | 129.3 | 3.57 |
+| reg-dword-encode | vjs-lite | 502,457 | 2.2 | 3.2 | 1.92 |
+| reg-dword-decode | vjs-lite | 578,607 | 1.8 | 3.2 | 2.21 |
+| reg-qword-encode | vjs-lite | 141,283 | 6.2 | 7.6 | 1.08 |
+| reg-qword-decode | vjs-lite | 129,286 | 7.0 | 8.6 | 0.99 |
+| query-value-decode | vjs-lite | 12,214 | 73.7 | 135.5 | 2.98 |
+| parse-registry-path | bun | 383,610 | 1.8 | 2.5 | — |
+| utf16le-encode-reg-sz | bun | 96,563 | 9.8 | 14.2 | 94.48 |
+| utf16le-decode-reg-sz | bun | 41,925 | 16.0 | 26.2 | 41.02 |
+| reg-multi-sz-encode | bun | 245,251 | 3.8 | 5.6 | 86.54 |
+| reg-multi-sz-decode | bun | 99,909 | 7.4 | 13.0 | 35.25 |
+| reg-dword-encode | bun | 6,147,599 | 0.1 | 0.2 | 23.45 |
+| reg-dword-decode | bun | 6,139,118 | 0.1 | 0.2 | 23.42 |
+| reg-qword-encode | bun | 1,165,786 | 1.2 | 1.8 | 8.89 |
+| reg-qword-decode | bun | 1,216,896 | 0.8 | 1.9 | 9.28 |
+| query-value-decode | bun | 224,547 | 4.1 | 6.6 | 54.82 |
+| parse-registry-path | node | 304,004 | 3.6 | 8.1 | — |
+| utf16le-encode-reg-sz | node | 31,170 | 29.6 | 43.7 | 30.50 |
+| utf16le-decode-reg-sz | node | 30,362 | 33.3 | 65.6 | 29.71 |
+| reg-multi-sz-encode | node | 41,974 | 20.1 | 30.8 | 14.81 |
+| reg-multi-sz-decode | node | 60,927 | 15.0 | 48.0 | 21.50 |
+| reg-dword-encode | node | 7,542,029 | 0.2 | 0.4 | 28.77 |
+| reg-dword-decode | node | 7,619,959 | 0.2 | 0.4 | 29.07 |
+| reg-qword-encode | node | 1,027,946 | 1.4 | 1.7 | 7.84 |
+| reg-qword-decode | node | 1,402,562 | 0.6 | 0.7 | 10.70 |
+| query-value-decode | node | 50,705 | 14.6 | 27.4 | 12.38 |
+| parse-registry-path | deno | 465,140 | 2.0 | 2.8 | — |
+| utf16le-encode-reg-sz | deno | 58,934 | 15.0 | 19.7 | 57.67 |
+| utf16le-decode-reg-sz | deno | 48,852 | 16.3 | 42.2 | 47.80 |
+| reg-multi-sz-encode | deno | 149,809 | 5.1 | 9.1 | 52.86 |
+| reg-multi-sz-decode | deno | 108,471 | 7.7 | 10.6 | 38.27 |
+| reg-dword-encode | deno | 12,407,923 | 0.2 | 0.2 | 47.33 |
+| reg-dword-decode | deno | 15,953,379 | 0.3 | 0.3 | 60.86 |
+| reg-qword-encode | deno | 2,053,055 | 0.6 | 2.0 | 15.66 |
+| reg-qword-decode | deno | 2,420,098 | 0.4 | 0.6 | 18.46 |
+| query-value-decode | deno | 79,153 | 10.4 | 18.1 | 19.32 |
 
 ## Reproduction
 
 ```bash
-BENCH_TIER=full BENCH_RUNTIMES=vjs,vjs-lite,bun,node,deno BENCH_COLD_REPS=5 vjs eng/bench.vts
+BENCH_TIER=fast BENCH_RUNTIMES=vjs,vjs-lite,bun,node,deno BENCH_COLD_REPS=5 vjs eng/bench.vts
 ```
 
 Or via tasks: `vjs tasks bench` (full tier) / `vjs tasks bench:fast` (fast tier).
