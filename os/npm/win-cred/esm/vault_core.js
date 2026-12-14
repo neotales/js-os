@@ -45,6 +45,12 @@ function validateTargetName(value) {
  * Uses the `vael:win32/cred` convention `"{service}/{account}"` (the legacy
  * `neotales:win-cred:v1:<base64url>` encoding is no longer written).
  *
+ * @param service The service name; must not contain `/` (the separator).
+ * @param account The account name; may contain `/`.
+ * @returns The `"{service}/{account}"` target name.
+ * @throws {TypeError} With `.code` `"VAEL_WIN32_INVALID_TARGET"` when `service` contains `/`, or when either part is not a string or contains a NUL character.
+ * @throws {RangeError} When `service` or `account` is empty.
+ *
  * @example
  * ```ts
  * import { targetNameFor } from "@neotales/win-cred";
@@ -58,7 +64,11 @@ export function targetNameFor(service, account) {
     return `${service}/${account}`;
 }
 /**
- * Parses a `"{service}/{account}"` target name.
+ * Parses a `"{service}/{account}"` target name at the first `/`.
+ *
+ * @param targetName The `"{service}/{account}"` target name to parse.
+ * @returns The parsed `service` and `account`, each `null` when the name contains no `/`.
+ * @throws {TypeError} When `targetName` is not a string.
  *
  * @example
  * ```ts

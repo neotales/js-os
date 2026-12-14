@@ -151,12 +151,27 @@ export interface Key {
    * Checks whether the underlying native handle is null.
    *
    * @returns `true` when the key does not reference a valid native handle.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.isNull());
+  * ```
    */
   isNull(): boolean;
   /**
    * Returns the underlying native handle.
    *
    * @returns The native registry key handle.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.unwrap());
+  * ```
    */
   unwrap(): unknown;
   /** The full registry path of this key. */
@@ -167,10 +182,24 @@ export interface Key {
   readonly closed: boolean;
   /**
    * Closes the key and releases its native handle.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * const key = Registry.openKey("HKCU\\Software");
+  * key.close();
+  * ```
    */
   close(): void;
   /**
    * Implements explicit resource management so keys work with `using`.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software");
+  * // key.close() runs at the end of the scope.
+  * ```
    */
   [Symbol.dispose](): void;
   /**
@@ -179,6 +208,16 @@ export interface Key {
    * @param path The relative child key path.
    * @param access The requested access rights. Defaults to `Rights.READ`.
    * @returns The opened child key.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * using child = key.openKey("MyApp");
+  * console.log(child.path);
+  * ```
    */
   openKey(path: string, access?: number): Key;
   /**
@@ -187,6 +226,16 @@ export interface Key {
    * @param path The relative child key path.
    * @param access The requested access rights. Defaults to `Rights.ALL_ACCESS`.
    * @returns The created or opened child key.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * using child = key.createKey("MyApp");
+  * console.log(child.created);
+  * ```
    */
   createKey(path: string, access?: number): Key;
   /**
@@ -194,6 +243,15 @@ export interface Key {
    *
    * @param name The name of the child key to delete.
    * @returns `true` on success, `false` on failure.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.deleteKey("MyApp"));
+  * ```
    */
   deleteKey(name: string): boolean;
   /**
@@ -201,6 +259,15 @@ export interface Key {
    *
    * @param name The name of the value to delete.
    * @returns `true` on success, `false` on failure.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.deleteValue("Theme"));
+  * ```
    */
   deleteValue(name: string): boolean;
   /**
@@ -208,6 +275,14 @@ export interface Key {
    *
    * @param n Optional maximum number of names to return.
    * @returns An array of subkey names.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.getSubKeyNames());
+  * ```
    */
   getSubKeyNames(n?: number): string[];
   /**
@@ -215,6 +290,14 @@ export interface Key {
    *
    * @param n Optional maximum number of names to return.
    * @returns An array of value names.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.getValueNames());
+  * ```
    */
   getValueNames(n?: number): string[];
   /**
@@ -223,6 +306,15 @@ export interface Key {
    * @param name The name of the value to read.
    * @param buffer Optional buffer to receive the data instead of allocating.
    * @returns The raw data and its {@linkcode Types} constant.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.getValue("LaunchCount"));
+  * ```
    */
   getValue(
     name: string,
@@ -233,6 +325,15 @@ export interface Key {
    *
    * @param name The name of the value to read.
    * @returns The decoded string value.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.getString("Theme"));
+  * ```
    */
   getString(name: string): string;
   /**
@@ -240,6 +341,15 @@ export interface Key {
    *
    * @param name The name of the value to read.
    * @returns The decoded string list.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.getMultiString("RecentFiles"));
+  * ```
    */
   getMultiString(name: string): string[];
   /**
@@ -247,6 +357,15 @@ export interface Key {
    *
    * @param name The name of the value to read.
    * @returns The 32-bit value.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.getInt32("LaunchCount"));
+  * ```
    */
   getInt32(name: string): number;
   /**
@@ -254,23 +373,63 @@ export interface Key {
    *
    * @param name The name of the value to read.
    * @returns The 64-bit value.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.getInt64("Timestamp"));
+  * ```
    */
   getInt64(name: string): bigint;
   /**
-   * Reads a `REG_DWORD` value as an unsigned 32-bit number (alias of the
-   * corrected unsigned {@linkcode getInt32}).
-   */
+ * Reads a `REG_DWORD` value as an unsigned 32-bit number (alias of {@linkcode getInt32}).
+ *
+ * @param name The name of the value to read.
+ * @returns The unsigned 32-bit value.
+ * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+ * @example
+ * ```ts
+ * import { Registry } from "@neotales/win-registry";
+ *
+ * using key = Registry.openKey("HKCU\\Software\\MyApp");
+ * console.log(key.getUint32("LaunchCount"));
+ * ```
+ */
   getUint32(name: string): number;
   /**
-   * Reads a `REG_QWORD` value as an unsigned 64-bit bigint (alias of the
-   * corrected unsigned {@linkcode getInt64}).
-   */
+ * Reads a `REG_QWORD` value as an unsigned 64-bit bigint (alias of {@linkcode getInt64}).
+ *
+ * @param name The name of the value to read.
+ * @returns The unsigned 64-bit value.
+ * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+ * @example
+ * ```ts
+ * import { Registry } from "@neotales/win-registry";
+ *
+ * using key = Registry.openKey("HKCU\\Software\\MyApp");
+ * console.log(key.getUint64("Timestamp"));
+ * ```
+ */
   getUint64(name: string): bigint;
   /**
    * Reads a `REG_BINARY` value as a byte array.
    *
    * @param name The name of the value to read.
    * @returns The raw bytes of the value.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.getBinary("State"));
+  * ```
    */
   getBinary(name: string): Uint8Array;
   /**
@@ -279,6 +438,15 @@ export interface Key {
    * @param name The name of the value to write.
    * @param data The encoded value data.
    * @param type The registry value type.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * key.setValue("Flag", new Uint8Array([1, 0, 0, 0]), Types.DWORD);
+  * ```
    */
   setValue(name: string, data: Uint8Array, type: number): void;
   /**
@@ -286,6 +454,15 @@ export interface Key {
    *
    * @param name The name of the value to write.
    * @param value The list of strings.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * key.setMultiString("RecentFiles", ["a.txt", "b.txt"]);
+  * ```
    */
   setMultiString(name: string, value: string[]): void;
   /**
@@ -293,6 +470,15 @@ export interface Key {
    *
    * @param name The name of the value to write.
    * @param data The bytes to write.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * key.setBinary("State", new Uint8Array([1, 2, 3, 4]));
+  * ```
    */
   setBinary(name: string, data: Uint8Array): void;
   /**
@@ -300,6 +486,15 @@ export interface Key {
    *
    * @param name The name of the value to write.
    * @param value The string value.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * key.setString("Theme", "dark");
+  * ```
    */
   setString(name: string, value: string): void;
   /**
@@ -308,6 +503,15 @@ export interface Key {
    *
    * @param name The name of the value to write.
    * @param value The unexpanded string value.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * key.setExpandString("Logs", "%USERPROFILE%\\AppData\\Local\\MyApp\\logs");
+  * ```
    */
   setExpandString(name: string, value: string): void;
   /**
@@ -315,6 +519,16 @@ export interface Key {
    *
    * @param name The name of the value to write.
    * @param value The 32-bit integer value.
+  * @throws {RangeError} When `value` is not an integer in `0..0xFFFFFFFF`.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * key.setInt32("LaunchCount", 3);
+  * ```
    */
   setInt32(name: string, value: number): void;
   /**
@@ -322,19 +536,51 @@ export interface Key {
    *
    * @param name The name of the value to write.
    * @param value The 64-bit integer value.
+  * @throws {RangeError} When `value` is not a bigint in `0n..0xFFFFFFFFFFFFFFFFn`.
+  * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * key.setInt64("Timestamp", 9007199254740993n);
+  * ```
    */
   setInt64(name: string, value: bigint): void;
   /**
-   * Writes an unsigned 32-bit integer as a `REG_DWORD` value.
-   *
-   * @throws {RangeError} When `value` is not an integer in `0..0xFFFFFFFF`.
-   */
+ * Writes an unsigned 32-bit integer as a `REG_DWORD` value (alias of {@linkcode setInt32}).
+ *
+ * @param name The name of the value to write.
+ * @param value The unsigned 32-bit integer value.
+ * @throws {RangeError} When `value` is not an integer in `0..0xFFFFFFFF`.
+ * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+ * @example
+ * ```ts
+ * import { Registry } from "@neotales/win-registry";
+ *
+ * using key = Registry.openKey("HKCU\\Software\\MyApp");
+ * key.setUint32("LaunchCount", 3);
+ * ```
+ */
   setUint32(name: string, value: number): void;
   /**
-   * Writes an unsigned 64-bit integer as a `REG_QWORD` value.
-   *
-   * @throws {RangeError} When `value` is outside `0n..0xFFFFFFFFFFFFFFFFn`.
-   */
+ * Writes an unsigned 64-bit integer as a `REG_QWORD` value (alias of {@linkcode setInt64}).
+ *
+ * @param name The name of the value to write.
+ * @param value The unsigned 64-bit integer value.
+ * @throws {RangeError} When `value` is outside `0n..0xFFFFFFFFFFFFFFFFn`.
+ * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+ * @example
+ * ```ts
+ * import { Registry } from "@neotales/win-registry";
+ *
+ * using key = Registry.openKey("HKCU\\Software\\MyApp");
+ * key.setUint64("Timestamp", 9007199254740993n);
+ * ```
+ */
   setUint64(name: string, value: bigint): void;
   /**
    * Deletes a child key of this key and all of its descendants recursively.
@@ -343,12 +589,28 @@ export interface Key {
    * @returns `true` when a key tree was deleted, `false` when absent.
    * @throws {RegistryError} With `.code` `"VAEL_WIN32_ACCESS_DENIED"` or
    *   `"VAEL_WIN32_SYSTEM"` on any non-not-found failure.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * console.log(key.deleteTree("MyApp"));
+  * ```
    */
   deleteTree(name: string): boolean;
   /**
    * Returns summary information about this key.
    *
    * @returns Key statistics as a {@linkcode KeyInfo} object.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+  * @example
+  * ```ts
+  * import { Registry } from "@neotales/win-registry";
+  *
+  * using key = Registry.openKey("HKCU\\Software\\MyApp");
+  * const info = key.stat();
+  * console.log(info.subKeyCount, info.valueCount);
+  * ```
    */
   stat(): KeyInfo;
 }
@@ -597,7 +859,8 @@ export function multiStringToWide(arr: string[]): Uint8Array {
  *
  * @param path Registry path beginning with a known root such as `HKCU` or `HKEY_LOCAL_MACHINE`.
  * @returns The parsed root handle and subkey.
- * @throws Error If the registry root is unknown.
+ * @throws {TypeError} When `path` is not a string or contains a NUL character.
+ * @throws {RegistryError} With `.code` `"VAEL_WIN32_INVALID_ARGUMENT"` when the registry root is unknown.
  */
 export function parseRegistryPath(
   path: string,
@@ -654,17 +917,25 @@ export type RegValue =
 
 /** Named typed registry value returned by `listValues`. */
 export interface NamedRegValue {
+  /** Value name. */
   readonly name: string;
+  /** Typed value data. */
   readonly data: RegValue;
 }
 
 /** Key statistics matching `vael:win32/registry`'s `KeyStat`. */
 export interface KeyStat {
+  /** Number of direct subkeys. */
   readonly subkeyCount: number;
+  /** Number of values stored under the key. */
   readonly valueCount: number;
+  /** Length in characters of the longest subkey name. */
   readonly maxSubkeyLen: number;
+  /** Length in characters of the longest value name. */
   readonly maxValueNameLen: number;
+  /** Size in bytes of the largest stored value. */
   readonly maxValueLen: number;
+  /** Last write timestamp in Unix epoch milliseconds. */
   readonly lastWrittenUnixMs: number | null;
 }
 
@@ -676,6 +947,12 @@ export interface KeyStat {
  * @throws {TypeError} When `value` is not a string or contains NUL.
  *
  * @internal
+ * @example
+ * ```ts
+ * import { assertRegistryName } from "@neotales/win-registry/types";
+ *
+ * assertRegistryName("subkey", "Software\\MyApp");
+ * ```
  */
 export function assertRegistryName(label: string, value: string): void {
   if (typeof value !== "string") {
@@ -705,6 +982,15 @@ export interface RegistryBackend {
    * @param subKey The relative subkey path.
    * @param access The requested access rights.
    * @returns The native handle of the opened key.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the native call fails.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * backend.openKey(0x80000001n, "Software", 0x20019);
+  * ```
    */
   openKey(hkey: bigint, subKey: string, access: number): bigint;
   /**
@@ -714,6 +1000,16 @@ export interface RegistryBackend {
    * @param subKey The relative subkey path.
    * @param access The requested access rights.
    * @returns The native handle and whether the key was newly created.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the native call fails.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * const result = backend.createKey(0x80000001n, "Software\\MyApp", 0xf003f);
+  * console.log(result.created);
+  * ```
    */
   createKey(
     hkey: bigint,
@@ -724,6 +1020,15 @@ export interface RegistryBackend {
    * Closes an opened key handle.
    *
    * @param hkey The native handle to close.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * backend.closeKey(handle);
+  * ```
+   * @throws {RegistryError} When the native backend library cannot be loaded.
    */
   closeKey(hkey: bigint): void;
   /**
@@ -732,6 +1037,15 @@ export interface RegistryBackend {
    * @param hkey The parent handle.
    * @param subKey The relative subkey path.
    * @returns A Windows status code where `0` means success.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * console.log(backend.deleteKey(0x80000001n, "Software\\MyApp"));
+  * ```
+   * @throws {RegistryError} When the native backend library cannot be loaded.
    */
   deleteKey(hkey: bigint, subKey: string): number;
   /**
@@ -740,6 +1054,15 @@ export interface RegistryBackend {
    * @param hkey The parent handle.
    * @param valueName The value name to delete.
    * @returns A Windows status code where `0` means success.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * console.log(backend.deleteValue(handle, "Theme"));
+  * ```
+   * @throws {RegistryError} When the native backend library cannot be loaded.
    */
   deleteValue(hkey: bigint, valueName: string): number;
   /**
@@ -747,6 +1070,15 @@ export interface RegistryBackend {
    *
    * @param hkey The native key handle.
    * @returns Counts and size limits for the key's subkeys and values.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the native call fails.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * console.log(backend.queryInfoKey(handle).subKeyCount);
+  * ```
    */
   queryInfoKey(hkey: bigint): {
     /** Number of direct subkeys. */
@@ -769,6 +1101,15 @@ export interface RegistryBackend {
    * @param index The zero-based subkey index.
    * @param nameBufferSize The maximum subkey name length in characters.
    * @returns The subkey name, or `null` when no more items exist.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the native call fails.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * console.log(backend.enumKeyNames(handle, 0, 256));
+  * ```
    */
   enumKeyNames(
     hkey: bigint,
@@ -782,6 +1123,15 @@ export interface RegistryBackend {
    * @param index The zero-based value index.
    * @param nameBufferSize The maximum value name length in characters.
    * @returns The value name, or `null` when no more items exist.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the native call fails.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * console.log(backend.enumValueNames(handle, 0, 256));
+  * ```
    */
   enumValueNames(
     hkey: bigint,
@@ -794,6 +1144,15 @@ export interface RegistryBackend {
    * @param hkey The native key handle.
    * @param valueName The value name to read.
    * @returns The value type and data, or `null` when the value is missing.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the native call fails.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * console.log(backend.queryValue(handle, "Theme"));
+  * ```
    */
   queryValue(
     hkey: bigint,
@@ -806,6 +1165,15 @@ export interface RegistryBackend {
    * @param valueName The value name to write.
    * @param type The registry value type.
    * @param data The encoded value data.
+  * @throws {RegistryError} With a `VAEL_WIN32_*` code when the native call fails.
+  * @example
+  * ```ts
+  * import type { RegistryBackend } from "@neotales/win-registry";
+  *
+  * declare const backend: RegistryBackend;
+  * declare const handle: bigint;
+  * backend.setValue(handle, "Theme", 1, new Uint8Array([84, 0]));
+  * ```
    */
   setValue(
     hkey: bigint,

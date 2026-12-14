@@ -1,0 +1,770 @@
+// Static JSDoc completeness gate for the five public OS packages.
+//
+// For every package under `os/jsr` this gate:
+//   1. runs `deno doc --lint` over every exported entrypoint listed in the
+//      package `deno.json` and fails on a non-zero exit;
+//   2. runs `deno doc --json` per entrypoint and inspects every exported
+//      declaration (functions, classes with constructors/methods/getters/
+//      properties, interfaces, type aliases, enums, and variables —
+//      including function-typed constants):
+//        - every declaration needs a non-empty JSDoc summary;
+//        - every callable (function, method, constructor, function-typed
+//          const) needs `@param` for every parameter, `@returns` for every
+//          non-`void` return, `@throws` when the implementation throws
+//          (direct `throw`, a validator/helper it calls, or an `@throws`
+//          tag on the same-named source declaration), and a fenced
+//          `@example`;
+//        - every `@example` block's `@neotales/...` imports must name an
+//          existing package, an existing `deno.json` subpath of that
+//          package, and symbols that subpath actually exports.
+//
+// The validator helpers are exported pole-free functions so
+// `check-jsdoc.test.vts` can unit-test them without Deno or the sources.
+import { cmd } from "vael:exec";
+import { readTextFileSync, readdirSync } from "vael:fs";
+import { join } from "vael:path";
+
+export const JSDOC_PACKAGES = [
+  "darwin-keychain",
+  "is-elevated",
+  "linux-libsecret",
+  "win-cred",
+  "win-registry",
+] as const;
+
+// ---------------------------------------------------------------------------
+// Small pure helpers (unit-tested in check-jsdoc.test.vts)
+// ---------------------------------------------------------------------------
+
+export interface JsDocTag {
+  kind: string;
+  name?: string;
+  doc?: string;
+}
+
+export interface JsDocLike {
+  doc?: string;
+  tags?: JsDocTag[];
+}
+
+export function jsDocSummary(jsDoc: JsDocLike | undefined): string {
+  return (jsDoc?.doc ?? "").trim();
+}
+
+export function tagKinds(jsDoc: JsDocLike | undefined): string[] {
+  return (jsDoc?.tags ?? []).map((tag) => tag.kind);
+}
+
+/** Names documented by `@param` tags (`@param {T} name - ...` and `@param name`). */
+export function documentedParams(jsDoc: JsDocLike | undefined): Set<string> {
+  const names = new Set<string>();
+  for (const tag of jsDoc?.tags ?? []) {
+    if (tag.kind !== "param") continue;
+    const name = (tag.name ?? "").trim();
+    if (name !== "") names.add(name);
+  }
+  return names;
+}
+
+export function hasReturnsTag(jsDoc: JsDocLike | undefined): boolean {
+  return (jsDoc?.tags ?? []).some((tag) => tag.kind === "return" || tag.kind === "returns");
+}
+
+export function hasThrowsTag(jsDoc: JsDocLike | undefined): boolean {
+  return (jsDoc?.tags ?? []).some((tag) => tag.kind === "throws" || tag.kind === "throw");
+}
+
+export function exampleDocs(jsDoc: JsDocLike | undefined): string[] {
+  return (jsDoc?.tags ?? [])
+    .filter((tag) => tag.kind === "example")
+    .map((tag) => tag.doc ?? "");
+}
+
+export interface CallableInfo {
+  /** Display name used in violation messages, e.g. `getSecret` or `RegistryKey.getString`. */
+  name: string;
+  /** Parameter names in declaration order. */
+  params: string[];
+  /** Whether the return type is non-`void` (constructors pass `false`). */
+  nonVoidReturn: boolean;
+  jsDoc: JsDocLike | undefined;
+  /** Whether the implementation is known to throw. */
+  throws: boolean;
+}
+
+/** Returns one violation string per missing JSDoc element (empty when complete). */
+export function callableViolations(info: CallableInfo): string[] {
+  const violations: string[] = [];
+  const documented = documentedParams(info.jsDoc);
+  for (const param of info.params) {
+    if (!documented.has(param)) violations.push(`${info.name}: missing @param for '${param}'`);
+  }
+  if (info.nonVoidReturn && !hasReturnsTag(info.jsDoc)) {
+    violations.push(`${info.name}: missing @returns`);
+  }
+  if (info.throws && !hasThrowsTag(info.jsDoc)) {
+    violations.push(`${info.name}: missing @throws`);
+  }
+  const examples = exampleDocs(info.jsDoc);
+  if (examples.length === 0) {
+    violations.push(`${info.name}: missing @example`);
+  } else if (!examples.some((doc) => doc.includes("```"))) {
+    violations.push(`${info.name}: @example must contain a fenced code block`);
+  }
+  return violations;
+}
+
+export interface ExampleImport {
+  specifier: string;
+  /** Named imports with any `type` modifier / `as` alias resolved to the exported name. */
+  symbols: string[];
+}
+
+/** Extracts every `import ... from "@neotales/..."` statement from JSDoc text. */
+export function extractExampleImports(text: string): ExampleImport[] {
+  const imports: ExampleImport[] = [];
+  const pattern = /\bimport\s+(type\s+)?(?:\{([^}]*)\}|(\*)\s+as\s+[A-Za-z_$][\w$]*|([A-Za-z_$][\w$]*))\s+from\s*["']([^"']+)["']/g;
+  for (const match of text.matchAll(pattern)) {
+    const specifier = match[5]!;
+    if (!specifier.startsWith("@neotales/")) continue;
+    const symbols: string[] = [];
+    const named = match[2];
+    if (named !== undefined) {
+      for (const part of named.split(",")) {
+        const trimmed = part.trim();
+        if (trimmed === "") continue;
+        const withoutType = trimmed.startsWith("type ") ? trimmed.slice(5).trim() : trimmed;
+        const exported = withoutType.split(/\s+as\s+/)[0]!.trim();
+        if (exported !== "") symbols.push(exported);
+      }
+    }
+    imports.push({ specifier, symbols });
+  }
+  return imports;
+}
+
+/**
+ * Validates `@neotales/...` example imports against the package registry:
+ * package name → subpath ("." or "./sub") → exported symbol names.
+ */
+export function exampleImportViolations(
+  imports: readonly ExampleImport[],
+  where: string,
+  packages: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>,
+): string[] {
+  const violations: string[] = [];
+  for (const entry of imports) {
+    const rest = entry.specifier.slice("@neotales/".length);
+    const slash = rest.indexOf("/");
+    const pkg = slash === -1 ? rest : rest.slice(0, slash);
+    const subpath = slash === -1 ? "." : `./${rest.slice(slash + 1)}`;
+    const subpaths = packages.get(pkg);
+    if (subpaths === undefined) {
+      violations.push(`${where}: @example imports unknown package '@neotales/${pkg}'`);
+      continue;
+    }
+    const exported = subpaths.get(subpath);
+    if (exported === undefined) {
+      violations.push(
+        `${where}: @example imports '@neotales/${pkg}${subpath === "." ? "" : subpath.slice(1)}' but that subpath is not in its deno.json exports`,
+      );
+      continue;
+    }
+    for (const symbol of entry.symbols) {
+      if (!exported.has(symbol)) {
+        violations.push(
+          `${where}: @example imports { ${symbol} } from '${entry.specifier}' but that subpath does not export '${symbol}'`,
+        );
+      }
+    }
+  }
+  return violations;
+}
+
+// ---------------------------------------------------------------------------
+// Throw analysis over package sources
+// ---------------------------------------------------------------------------
+
+export interface FunctionBody {
+  name: string;
+  /** `function` declarations (incl. nested) vs class/object `method`s. */
+  kind: "function" | "method";
+  file: string;
+  directThrow: boolean;
+  callees: Set<string>;
+}
+
+/** Blanks comments and string/template literals, preserving newlines and length. */
+export function maskCommentsAndStrings(source: string): string {
+  const chars = source.split("");
+  const n = source.length;
+  const blank = (start: number, end: number) => {
+    for (let k = start; k < end && k < n; k++) {
+      if (chars[k] !== "\n") chars[k] = " ";
+    }
+  };
+  let i = 0;
+  while (i < n) {
+    const c = source[i]!;
+    const next = source[i + 1];
+    if (c === "/" && next === "/") {
+      const start = i;
+      while (i < n && source[i] !== "\n") i++;
+      blank(start, i);
+      continue;
+    }
+    if (c === "/" && next === "*") {
+      const start = i;
+      i += 2;
+      while (i < n && !(source[i] === "*" && source[i + 1] === "/")) i++;
+      i = Math.min(n, i + 2);
+      blank(start, i);
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      const start = i;
+      const quote = c;
+      i++;
+      while (i < n) {
+        const ch = source[i]!;
+        if (ch === "\\") { i += 2; continue; }
+        if (ch === quote) { i++; break; }
+        i++;
+      }
+      blank(start, i);
+      continue;
+    }
+    i++;
+  }
+  return chars.join("");
+}
+
+const KEYWORDS = new Set([
+  "if", "for", "while", "switch", "catch", "return", "throw", "new", "function",
+  "typeof", "instanceof", "in", "of", "await", "yield", "delete", "void", "else", "do",
+]);
+
+function matchingParen(code: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    const ch = code[i]!;
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Finds the `{` opening a callable body after the parameter list closing at
+ * `closeParen`, skipping an optional `: ReturnType` (which may itself contain
+ * a balanced type-literal `{...}`). Returns -1 for body-less signatures
+ * (interface methods, overloads) terminated by `;`.
+ */
+function bodyStart(code: string, closeParen: number): number {
+  let depth = 0;
+  // The `)` closing the parameter list is the initial significant token, so
+  // a body `{` immediately after it (no return-type annotation) is a body.
+  let prevSignificant = ")";
+  for (let i = closeParen + 1; i < code.length; i++) {
+    const ch = code[i]!;
+    if (ch === "{") {
+      if (depth === 0 && !":|<&,[?(=".includes(prevSignificant) && prevSignificant !== "") {
+        return i;
+      }
+      depth++;
+      prevSignificant = ch;
+      continue;
+    }
+    if (ch === "}") {
+      depth--;
+      prevSignificant = ch;
+      continue;
+    }
+    if (ch === ";" && depth === 0) return -1;
+    if (!/\s/.test(ch)) prevSignificant = ch;
+  }
+  return -1;
+}
+
+function matchingBrace(code: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    const ch = code[i]!;
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function recordBody(
+  bodies: FunctionBody[],
+  name: string,
+  kind: "function" | "method",
+  file: string,
+  bodyText: string,
+): void {
+  const callees = new Set<string>();
+  for (const match of bodyText.matchAll(/([A-Za-z_$#][\w$#]*)\s*\(/g)) {
+    const callee = match[1]!;
+    if (!KEYWORDS.has(callee)) callees.add(callee);
+  }
+  bodies.push({ name, kind, file, directThrow: /\bthrow\b/.test(bodyText), callees });
+}
+
+/** Collects every named function/method body (with a `{...}` body) in a source file. */
+export function collectFunctionBodies(file: string, source: string): FunctionBody[] {
+  const code = maskCommentsAndStrings(source);
+  const bodies: FunctionBody[] = [];
+  // `function name(...)` declarations (top-level and nested).
+  const fnPattern = /\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<[^();{}]*>)?\s*\(/g;
+  for (const match of code.matchAll(fnPattern)) {
+    const name = match[1]!;
+    const open = code.indexOf("(", match.index);
+    const close = matchingParen(code, open);
+    if (close === -1) continue;
+    const start = bodyStart(code, close);
+    if (start === -1) continue;
+    const end = matchingBrace(code, start);
+    if (end === -1) continue;
+    recordBody(bodies, name, "function", file, code.slice(start, end + 1));
+  }
+  // Method definitions: `name(...) {`, `get name() {`, `static name(...) {`,
+  // `#name(...) {`, `[Symbol.dispose]() {`, in classes and object literals.
+  const methodPattern = /(?:^|[\n;{}])\s*(?:(?:public|private|protected|static|async|get|set|readonly|override|abstract)\s+)*(\[[^\]\n]+\]|[A-Za-z_$#][\w$#]*)\s*(?:<[^();{}]*>)?\s*\(/g;
+  for (const match of code.matchAll(methodPattern)) {
+    const rawName = match[1]!;
+    if (KEYWORDS.has(rawName)) continue;
+    const name = rawName.startsWith("[") ? rawName.slice(1, -1) : rawName;
+    const open = code.indexOf("(", match.index);
+    const close = matchingParen(code, open);
+    if (close === -1) continue;
+    const start = bodyStart(code, close);
+    if (start === -1) continue;
+    // A call site followed by a block statement also matches; a real method
+    // definition is preceded by `{`, `}`, `;`, or a newline at line start
+    // (already enforced) and its name follows a boundary above. Calls like
+    // `foo() {` cannot appear as statements, so accepted bodies are methods.
+    const end = matchingBrace(code, start);
+    if (end === -1) continue;
+    recordBody(bodies, name, "method", file, code.slice(start, end + 1));
+  }
+  return bodies;
+}
+
+/** Names whose preceding JSDoc block carries an `@throws` tag. */
+export function jsDocThrowingNames(source: string): Set<string> {
+  const names = new Set<string>();
+  const pattern = /\/\*\*[\s\S]*?\*\//g;
+  for (const match of source.matchAll(pattern)) {
+    const block = match[0];
+    if (!/@throws?\b/.test(block)) continue;
+    const rest = source.slice(match.index + block.length, match.index + block.length + 600);
+    const fn = rest.match(/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/);
+    if (fn !== null) { names.add(fn[1]!); continue; }
+    const method = rest.match(/^\s*(?:(?:public|private|protected|static|async|get|set|readonly)\s+)*(\[[^\]\n]+\]|[A-Za-z_$#][\w$#]*)\s*(?:<[^();{}]*>)?\s*\(/);
+    if (method !== null) {
+      const raw = method[1]!;
+      names.add(raw.startsWith("[") ? raw.slice(1, -1) : raw);
+    }
+  }
+  return names;
+}
+
+export interface ThrowAnalysis {
+  bodies: FunctionBody[];
+  /** Names with at least one throwing body (transitively, via same-named callees). */
+  anyThrowing: Set<string>;
+  /** Names where every collected body throws (used for interface methods). */
+  allThrowing: Set<string>;
+}
+
+/** Fixpoint throw propagation over same-named callees across all bodies. */
+export function analyzeThrows(bodies: FunctionBody[], extraThrowingNames: Iterable<string>): ThrowAnalysis {
+  const throws = bodies.map((body) => body.directThrow);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < bodies.length; i++) {
+      if (throws[i]) continue;
+      for (const callee of bodies[i]!.callees) {
+        // `function` bodies propagate throws only through other `function`
+        // bodies; `method` bodies may also propagate through same-named
+        // methods (e.g. `this.#ensureOpen()` in a class).
+        if (bodies.some((body, j) => body.name === callee && throws[j] && (body.kind === "function" || bodies[i]!.kind === "method"))) {
+          throws[i] = true;
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  const anyThrowing = new Set<string>(extraThrowingNames);
+  const byName = new Map<string, boolean[]>();
+  bodies.forEach((body, i) => {
+    if (throws[i]) anyThrowing.add(body.name);
+    const list = byName.get(body.name) ?? [];
+    list.push(throws[i]!);
+    byName.set(body.name, list);
+  });
+  const allThrowing = new Set<string>();
+  for (const [name, list] of byName) {
+    if (list.length > 0 && list.every((entry) => entry)) allThrowing.add(name);
+  }
+  return { bodies, anyThrowing, allThrowing };
+}
+
+export function collectPackageBodies(files: ReadonlyMap<string, string>): ThrowAnalysis {
+  const bodies: FunctionBody[] = [];
+  const extra = new Set<string>();
+  for (const [file, source] of files) {
+    bodies.push(...collectFunctionBodies(file, source));
+    for (const name of jsDocThrowingNames(source)) extra.add(name);
+  }
+  return analyzeThrows(bodies, extra);
+}
+
+// ---------------------------------------------------------------------------
+// `deno doc --json` model
+// ---------------------------------------------------------------------------
+
+interface DocLocation { filename: string; line: number; byteIndex: number }
+interface DocParam { name?: string; left?: DocParam; arg?: DocParam }
+interface DocTsType { kind?: string; repr?: string; params?: DocParam[]; returnType?: DocTsType; properties?: DocMember[]; callSignatures?: DocCallable[] }
+interface DocCallable {
+  name?: string;
+  kind?: string;
+  accessibility?: string;
+  jsDoc?: JsDocLike;
+  params?: DocParam[];
+  functionDef?: { params?: DocParam[]; returnType?: DocTsType };
+}
+interface DocMember extends DocCallable { tsType?: DocTsType }
+interface DocDeclaration {
+  kind: string;
+  declarationKind?: string;
+  jsDoc?: JsDocLike;
+  location?: DocLocation;
+  def?: {
+    tsType?: DocTsType;
+    functionDef?: DocCallable["functionDef"];
+    constructors?: DocCallable[];
+    methods?: DocCallable[];
+    properties?: DocMember[];
+    getters?: DocCallable[];
+    callSignatures?: DocCallable[];
+  };
+}
+interface DocSymbol { name: string; declarations?: DocDeclaration[] }
+interface DocJson {
+  nodes?: Record<string, { symbols?: DocSymbol[]; module_doc?: JsDocLike }>;
+}
+
+function paramName(param: DocParam): string {
+  if (typeof param.name === "string" && param.name !== "") return param.name;
+  if (param.left !== undefined) return paramName(param.left);
+  if (param.arg !== undefined) return paramName(param.arg);
+  return "";
+}
+
+function paramNames(params: DocParam[] | undefined): string[] {
+  return (params ?? []).map(paramName).filter((name) => name !== "");
+}
+
+function isVoidType(tsType: DocTsType | undefined): boolean {
+  if (tsType === undefined) return true;
+  const repr = (tsType.repr ?? "").trim();
+  return repr === "void" || repr === "undefined" || repr === "never" || repr === "Promise<void>";
+}
+
+/** Parameter/return shape of a function type (incl. overload call signatures). */
+function functionTypeShape(tsType: DocTsType): { params: string[]; nonVoid: boolean } | undefined {
+  if (tsType.kind === "function") {
+    return { params: paramNames(tsType.params), nonVoid: !isVoidType(tsType.returnType) };
+  }
+  if (tsType.kind === "typeLiteral" && (tsType.callSignatures?.length ?? 0) > 0) {
+    const params = new Set<string>();
+    let nonVoid = false;
+    for (const sig of tsType.callSignatures!) {
+      for (const name of paramNames(sig.functionDef?.params ?? sig.params)) params.add(name);
+      if (!isVoidType(sig.functionDef?.returnType)) nonVoid = true;
+    }
+    return { params: [...params], nonVoid };
+  }
+  return undefined;
+}
+
+function hasFunctionProps(tsType: DocTsType): boolean {
+  if (tsType.kind === "typeLiteral") {
+    return (tsType.properties ?? []).some((prop) => prop.tsType !== undefined && functionTypeShape(prop.tsType) !== undefined);
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Gate driver
+// ---------------------------------------------------------------------------
+
+interface PackageInfo {
+  short: string;
+  name: string;
+  version: string;
+  entrypoints: { subpath: string; relFile: string; absFile: string }[];
+  sources: Map<string, string>;
+}
+
+function readPackage(root: string, short: string): PackageInfo {
+  const dir = join(root, "os/jsr", short);
+  const manifest = JSON.parse(readTextFileSync(join(dir, "deno.json"))) as {
+    name: string;
+    version?: string;
+    exports?: Record<string, string>;
+  };
+  const entrypoints = Object.entries(manifest.exports ?? {}).map(([subpath, rel]) => ({
+    subpath,
+    relFile: `os/jsr/${short}/${rel.replace(/^\.\//, "")}`,
+    absFile: join(dir, rel),
+  }));
+  const sources = new Map<string, string>();
+  const walk = (current: string) => {
+    for (const entry of readdirSync(current)) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory) walk(path);
+      else if (entry.isFile && entry.name.endsWith(".ts") && !entry.name.includes(".test.ts")) {
+        sources.set(path, readTextFileSync(path));
+      }
+    }
+  };
+  walk(dir);
+  return { short, name: manifest.name, version: manifest.version ?? "", entrypoints, sources };
+}
+
+async function runDenoDoc(args: string[], root: string): Promise<{ success: boolean; stdout: string; stderr: string }> {
+  const result = await cmd("deno", ["doc", ...args])
+    .cwd(root)
+    .envs({ NO_COLOR: "1" })
+    .timeout(120_000)
+    .maxOutputBytes(16 * 1024 * 1024)
+    .output();
+  return { success: result.success, stdout: result.text(), stderr: result.errorText() };
+}
+
+export async function checkJsDocs(root: string): Promise<string[]> {
+  const violations: string[] = [];
+  const seen = new Set<string>();
+  const report = (message: string) => {
+    if (!seen.has(message)) {
+      seen.add(message);
+      violations.push(message);
+    }
+  };
+
+  const packages = JSDOC_PACKAGES.map((short) => readPackage(root, short));
+
+  // Pass 1: `deno doc --json` per entrypoint; build the example-import registry.
+  const registry = new Map<string, Map<string, Set<string>>>();
+  const docs = new Map<string, DocJson>();
+  for (const pkg of packages) {
+    const subpaths = new Map<string, Set<string>>();
+    for (const entry of pkg.entrypoints) {
+      const result = await runDenoDoc(["--json", entry.relFile], root);
+      if (!result.success) {
+        report(`${pkg.short}: deno doc --json failed for ${entry.relFile}: ${result.stderr.trim().split("\n")[0] ?? ""}`);
+        continue;
+      }
+      const json = JSON.parse(result.stdout) as DocJson;
+      docs.set(entry.absFile, json);
+      const exported = new Set<string>();
+      for (const node of Object.values(json.nodes ?? {})) {
+        for (const symbol of node.symbols ?? []) {
+          if ((symbol.declarations ?? []).some((decl) => decl.declarationKind === "export")) {
+            exported.add(symbol.name);
+          }
+        }
+      }
+      subpaths.set(entry.subpath, exported);
+    }
+    registry.set(pkg.name.replace(/^@neotales\//, ""), subpaths);
+  }
+
+  // Pass 2: `deno doc --lint` per package over all entrypoint files.
+  for (const pkg of packages) {
+    const files = pkg.entrypoints.map((entry) => entry.relFile);
+    const result = await runDenoDoc(["--lint", ...files], root);
+    if (!result.success) {
+      const firstLine = (result.stderr.trim().split("\n").filter((line) => line.startsWith("error:"))[0] ?? result.stderr.trim().split("\n")[0] ?? "exit != 0");
+      const errorCount = files.length > 0 ? result.stderr.match(/error\[/g)?.length ?? 0 : 0;
+      report(`${pkg.short}: deno doc --lint failed (${errorCount} error(s)): ${firstLine}`);
+    } else {
+      console.log(`check-jsdoc: ${pkg.short} deno doc --lint OK (${files.length} entrypoint(s))`);
+    }
+  }
+
+  // Pass 3: per-symbol completeness over the JSON docs.
+  for (const pkg of packages) {
+    const analysis = collectPackageBodies(pkg.sources);
+    const stripUrl = (filename: string) => filename.replace(/^file:\/\//, "");
+    const relOf = (filename: string) => stripUrl(filename).replace(`${root}/`, "");
+
+    const checkSummary = (where: string, jsDoc: JsDocLike | undefined) => {
+      if (jsDocSummary(jsDoc) === "") report(`${where}: missing JSDoc summary`);
+    };
+    const checkCallables = (
+      wherePrefix: string,
+      callables: readonly DocCallable[],
+      throwsFor: (name: string) => boolean,
+      opts: { requireExample: boolean },
+    ) => {
+      for (const callable of callables) {
+        const name = callable.name ?? "";
+        if (name.startsWith("#") || callable.accessibility === "private") continue;
+        const where = `${wherePrefix}.${name}`;
+        checkSummary(where, callable.jsDoc);
+        for (const violation of exampleImportViolations(
+          extractExampleImports(exampleDocs(callable.jsDoc).join("\n")),
+          where,
+          registry,
+        )) report(violation);
+        const fnDef = callable.functionDef;
+        const isGetter = callable.kind === "getter";
+        const violationsFound = callableViolations({
+          name: where,
+          params: paramNames(fnDef?.params ?? callable.params),
+          nonVoidReturn: !isVoidType(fnDef?.returnType),
+          jsDoc: callable.jsDoc,
+          throws: !isGetter && throwsFor(name),
+        });
+        for (const violation of violationsFound) {
+          if (!opts.requireExample && violation.endsWith("missing @example")) continue;
+          if (!opts.requireExample && violation.includes("@example must contain")) continue;
+          if (isGetter && (violation.includes("@throws") || violation.includes("@example"))) continue;
+          report(violation);
+        }
+      }
+    };
+
+    for (const entry of pkg.entrypoints) {
+      const json = docs.get(entry.absFile);
+      if (json === undefined) continue;
+      for (const [url, node] of Object.entries(json.nodes ?? {})) {
+        const file = relOf(url);
+        for (const tag of node.module_doc?.tags ?? []) {
+          if (tag.kind === "example") {
+            for (const violation of exampleImportViolations(extractExampleImports(tag.doc ?? ""), `${file} (module)`, registry)) {
+              report(violation);
+            }
+          }
+        }
+        for (const symbol of node.symbols ?? []) {
+          for (const decl of symbol.declarations ?? []) {
+            if (decl.declarationKind !== "export") continue;
+            const loc = decl.location !== undefined ? `${relOf(decl.location.filename)}:${decl.location.line}` : file;
+            const where = `${loc} ${symbol.name}`;
+            checkSummary(where, decl.jsDoc);
+            for (const violation of exampleImportViolations(
+              extractExampleImports((decl.jsDoc?.tags ?? []).filter((t) => t.kind === "example").map((t) => t.doc ?? "").join("\n")),
+              where,
+              registry,
+            )) report(violation);
+
+            if (decl.kind === "function") {
+              const fnDef = decl.def?.functionDef;
+              for (const violation of callableViolations({
+                name: where,
+                params: paramNames(fnDef?.params),
+                nonVoidReturn: !isVoidType(fnDef?.returnType),
+                jsDoc: decl.jsDoc,
+                throws: analysis.anyThrowing.has(symbol.name),
+              })) report(violation);
+            } else if (decl.kind === "class") {
+              const classFile = decl.location !== undefined ? stripUrl(decl.location.filename) : "";
+              for (const ctor of decl.def?.constructors ?? []) {
+                const ctorWhere = `${where} constructor`;
+                checkSummary(ctorWhere, ctor.jsDoc);
+                for (const violation of callableViolations({
+                  name: ctorWhere,
+                  params: paramNames(ctor.params),
+                  nonVoidReturn: false,
+                  jsDoc: ctor.jsDoc,
+                  throws: analysis.bodies.some((body) => body.name === "constructor" && body.file === classFile && analysis.anyThrowing.has("constructor")),
+                })) report(violation);
+              }
+              // Class-method throws are scoped: same-file bodies plus
+              // package-wide `function` bodies (validators/helpers), so a
+              // `try/catch`-swallowing method like `close()` is not tainted
+              // by same-named backend methods in other files.
+              const scoped = analyzeThrows(
+                analysis.bodies.filter((body) => body.file === classFile || body.kind === "function"),
+                [],
+              );
+              checkCallables(where, decl.def?.methods ?? [], (name) => {
+                return analysis.bodies.some((body) => body.name === name && body.file === classFile) &&
+                  scoped.anyThrowing.has(name);
+              }, { requireExample: true });
+              for (const prop of decl.def?.properties ?? []) {
+                if ((prop.name ?? "").startsWith("#") || prop.accessibility === "private") continue;
+                checkSummary(`${where}.${prop.name ?? ""}`, prop.jsDoc);
+              }
+            } else if (decl.kind === "interface") {
+              checkCallables(where, decl.def?.methods ?? [], (name) => analysis.allThrowing.has(name), { requireExample: true });
+              for (const prop of decl.def?.properties ?? []) {
+                checkSummary(`${where}.${prop.name ?? ""}`, prop.jsDoc);
+              }
+              for (const sig of decl.def?.callSignatures ?? []) {
+                const fnDef = sig.functionDef;
+                for (const violation of callableViolations({
+                  name: where,
+                  params: paramNames(fnDef?.params ?? sig.params),
+                  nonVoidReturn: !isVoidType(fnDef?.returnType),
+                  jsDoc: sig.jsDoc ?? decl.jsDoc,
+                  throws: analysis.anyThrowing.has(symbol.name),
+                })) report(violation);
+              }
+            } else if (decl.kind === "variable") {
+              const tsType = decl.def?.tsType;
+              if (tsType !== undefined) {
+                const shape = functionTypeShape(tsType);
+                if (shape !== undefined) {
+                  // Function-typed consts delegate to a same-named core
+                  // implementation function; only declaration bodies count.
+                  const hasImpl = analysis.bodies.some((body) => body.name === symbol.name && body.kind === "function");
+                  for (const violation of callableViolations({
+                    name: where,
+                    params: shape.params,
+                    nonVoidReturn: shape.nonVoid,
+                    jsDoc: decl.jsDoc,
+                    throws: hasImpl && analysis.anyThrowing.has(symbol.name),
+                  })) report(violation);
+                } else if (hasFunctionProps(tsType)) {
+                  // Object facade consts (e.g. `Registry`): summary + @example,
+                  // per-member docs live on the underlying implementation.
+                  if (exampleDocs(decl.jsDoc).length === 0) report(`${where}: missing @example`);
+                  else if (!exampleDocs(decl.jsDoc).some((doc) => doc.includes("```"))) {
+                    report(`${where}: @example must contain a fenced code block`);
+                  }
+                }
+              }
+            }
+            // typeAlias / enum / namespace: summary check above is sufficient.
+          }
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+if ((import.meta as { main?: boolean }).main) {
+  const root = join(import.meta.dirname, "../..");
+  const violations = await checkJsDocs(root);
+  if (violations.length > 0) {
+    for (const violation of violations) console.error(`ERROR: ${violation}`);
+    throw new Error(`JSDoc check failed (${violations.length} violation(s)).`);
+  }
+  console.log("check-jsdoc: all packages OK");
+}

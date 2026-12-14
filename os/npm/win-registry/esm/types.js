@@ -326,7 +326,8 @@ export function multiStringToWide(arr) {
  *
  * @param path Registry path beginning with a known root such as `HKCU` or `HKEY_LOCAL_MACHINE`.
  * @returns The parsed root handle and subkey.
- * @throws Error If the registry root is unknown.
+ * @throws {TypeError} When `path` is not a string or contains a NUL character.
+ * @throws {RegistryError} With `.code` `"VAEL_WIN32_INVALID_ARGUMENT"` when the registry root is unknown.
  */
 export function parseRegistryPath(path) {
     if (typeof path !== "string") {
@@ -371,6 +372,12 @@ export function parseRegistryPath(path) {
  * @throws {TypeError} When `value` is not a string or contains NUL.
  *
  * @internal
+ * @example
+ * ```ts
+ * import { assertRegistryName } from "@neotales/win-registry/types";
+ *
+ * assertRegistryName("subkey", "Software\\MyApp");
+ * ```
  */
 export function assertRegistryName(label, value) {
     if (typeof value !== "string") {

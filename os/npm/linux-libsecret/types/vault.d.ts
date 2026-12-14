@@ -9,6 +9,7 @@
  * @module @neotales/linux-libsecret
  */
 import type { VaultApi } from "./vault_core.js";
+import type { LibsecretEntry, LibsecretOptions } from "./types.js";
 export { LibsecretError } from "./errors.js";
 export type { VaultApi } from "./vault_core.js";
 /** Runtime forcing for the subpath entrypoints (`./bun`, `./vael`, …). */
@@ -19,20 +20,223 @@ export type VaultRuntime = "auto" | "vael" | "bun" | "deno" | "node" | "txiki";
  * @internal
  */
 export declare function createVaultApi(forced?: VaultRuntime): VaultApi;
-declare const api: VaultApi;
-/** Returns whether a vault backend is available in the current runtime. */
-export declare const isAvailable: typeof api.isAvailable;
-export declare const getSecret: typeof api.getSecret;
-export declare const getSecretSync: typeof api.getSecretSync;
-export declare const getSecretString: typeof api.getSecretString;
-export declare const getSecretStringSync: typeof api.getSecretStringSync;
-export declare const saveSecret: typeof api.saveSecret;
-export declare const saveSecretSync: typeof api.saveSecretSync;
-export declare const removeSecret: typeof api.removeSecret;
-export declare const removeSecretSync: typeof api.removeSecretSync;
-export declare const listSecrets: typeof api.listSecrets;
-export declare const listSecretsSync: typeof api.listSecretsSync;
-export declare const listAccounts: typeof api.listAccounts;
-export declare const listAccountsSync: typeof api.listAccountsSync;
+/**
+ * Reports whether a libsecret backend is available in the current runtime.
+ *
+ * @returns `true` when a runtime-bound backend (or the VaelJS module) is available, `false` when calls would throw `VAEL_LINUX_UNAVAILABLE`.
+ * @example
+ * ```ts
+ * import { isAvailable } from "@neotales/linux-libsecret";
+ *
+ * if (isAvailable()) {
+ *   console.log("libsecret is available.");
+ * }
+ * ```
+ */
+export declare const isAvailable: () => boolean;
+/**
+ * Reads a secret's raw bytes.
+ *
+ * @param service The keyring service attribute.
+ * @param account The keyring account attribute.
+ * @returns A caller-owned `Uint8Array` copy, or `null` when the secret does not exist. Wipe it with `bytes.fill(0)` when done.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { getSecret } from "@neotales/linux-libsecret";
+ *
+ * const secret = await getSecret("my-service", "my-account");
+ * ```
+ */
+export declare const getSecret: (service: string, account: string) => Promise<Uint8Array | null>;
+/**
+ * Synchronously reads a secret's raw bytes.
+ *
+ * @param service The keyring service attribute.
+ * @param account The keyring account attribute.
+ * @returns A caller-owned `Uint8Array` copy, or `null` when missing. Wipe it with `bytes.fill(0)` when done.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { getSecretSync } from "@neotales/linux-libsecret";
+ *
+ * const secret = getSecretSync("my-service", "my-account");
+ * ```
+ */
+export declare const getSecretSync: (service: string, account: string) => Uint8Array | null;
+/**
+ * Reads a secret and decodes its UTF-8 bytes to a string. The intermediate buffer is wiped before returning.
+ *
+ * @param service The keyring service attribute.
+ * @param account The keyring account attribute.
+ * @returns The decoded secret, or `null` when it does not exist.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { getSecretString } from "@neotales/linux-libsecret";
+ *
+ * console.log(await getSecretString("my-service", "my-account"));
+ * ```
+ */
+export declare const getSecretString: (service: string, account: string) => Promise<string | null>;
+/**
+ * Synchronously reads a secret and decodes its UTF-8 bytes to a string.
+ *
+ * @param service The keyring service attribute.
+ * @param account The keyring account attribute.
+ * @returns The decoded secret, or `null` when it does not exist.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { getSecretStringSync } from "@neotales/linux-libsecret";
+ *
+ * console.log(getSecretStringSync("my-service", "my-account"));
+ * ```
+ */
+export declare const getSecretStringSync: (service: string, account: string) => string | null;
+/**
+ * Writes or replaces a secret.
+ *
+ * @param service The keyring service attribute.
+ * @param account The keyring account attribute.
+ * @param secret The secret as a string (UTF-8 encoded) or bytes.
+ * @param options Optional label and collection overrides.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { saveSecret } from "@neotales/linux-libsecret";
+ *
+ * await saveSecret("my-service", "my-account", "my-secret");
+ * ```
+ */
+export declare const saveSecret: (service: string, account: string, secret: string | Uint8Array, options?: LibsecretOptions) => Promise<void>;
+/**
+ * Synchronously writes or replaces a secret.
+ *
+ * @param service The keyring service attribute.
+ * @param account The keyring account attribute.
+ * @param secret The secret as a string (UTF-8 encoded) or bytes.
+ * @param options Optional label and collection overrides.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { saveSecretSync } from "@neotales/linux-libsecret";
+ *
+ * saveSecretSync("my-service", "my-account", "my-secret");
+ * ```
+ */
+export declare const saveSecretSync: (service: string, account: string, secret: string | Uint8Array, options?: LibsecretOptions) => void;
+/**
+ * Removes a secret.
+ *
+ * @param service The keyring service attribute.
+ * @param account The keyring account attribute.
+ * @returns `true` when a secret was removed, `false` when none existed.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { removeSecret } from "@neotales/linux-libsecret";
+ *
+ * console.log(await removeSecret("my-service", "my-account"));
+ * ```
+ */
+export declare const removeSecret: (service: string, account: string) => Promise<boolean>;
+/**
+ * Synchronously removes a secret.
+ *
+ * @param service The keyring service attribute.
+ * @param account The keyring account attribute.
+ * @returns `true` when a secret was removed, `false` when none existed.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { removeSecretSync } from "@neotales/linux-libsecret";
+ *
+ * console.log(removeSecretSync("my-service", "my-account"));
+ * ```
+ */
+export declare const removeSecretSync: (service: string, account: string) => boolean;
+/**
+ * Lists secret metadata without reading secret bytes.
+ *
+ * @param service Optional service attribute to filter by.
+ * @returns Metadata-only entries; no secret bytes are read or returned.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { listSecrets } from "@neotales/linux-libsecret";
+ *
+ * const entries = await listSecrets("my-service");
+ * console.log(entries[0]?.account);
+ * ```
+ */
+export declare const listSecrets: (service?: string) => Promise<LibsecretEntry[]>;
+/**
+ * Synchronously lists secret metadata without reading secret bytes.
+ *
+ * @param service Optional service attribute to filter by.
+ * @returns Metadata-only entries; no secret bytes are read or returned.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { listSecretsSync } from "@neotales/linux-libsecret";
+ *
+ * const entries = listSecretsSync("my-service");
+ * console.log(entries[0]?.account);
+ * ```
+ */
+export declare const listSecretsSync: (service?: string) => LibsecretEntry[];
+/**
+ * Lists account names for a service.
+ *
+ * @param service The service attribute to filter by.
+ * @returns The account attributes found for the service.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { listAccounts } from "@neotales/linux-libsecret";
+ *
+ * console.log(await listAccounts("my-service"));
+ * ```
+ */
+export declare const listAccounts: (service: string) => Promise<string[]>;
+/**
+ * Synchronously lists account names for a service.
+ *
+ * @param service The service attribute to filter by.
+ * @returns The account attributes found for the service.
+ * @throws {TypeError} When `service` or `account` are not strings or contain NUL characters.
+ * @throws {RangeError} When `service` or `account` is empty, or a secret exceeds the size limit.
+ * @throws {LibsecretError} With a `VAEL_LINUX_*` code for real backend failures.
+ * @example
+ * ```ts
+ * import { listAccountsSync } from "@neotales/linux-libsecret";
+ *
+ * console.log(listAccountsSync("my-service"));
+ * ```
+ */
+export declare const listAccountsSync: (service: string) => string[];
 export type { LibsecretEntry, LibsecretOptions } from "./types.js";
 export type { SecretRecord } from "./types.js";

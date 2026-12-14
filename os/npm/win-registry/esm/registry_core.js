@@ -196,6 +196,13 @@ export class RegistryKey {
      * @param handle The native registry key handle.
      * @param path The full registry path of the key.
      * @param created Whether the key was newly created rather than opened.
+    * @example
+    * ```ts
+    * import { RegistryKey } from "@neotales/win-registry";
+    *
+    * const key = new RegistryKey(0n, "HKCU\\Software\\MyApp");
+    * console.log(key.path);
+    * ```
      */
     constructor(handle, path, created = false) {
         _RegistryKey_instances.add(this);
@@ -252,6 +259,14 @@ export class RegistryKey {
      * Returns the underlying native handle for use with lower-level APIs.
      *
      * @returns The native registry key handle.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+    * @example
+    * ```ts
+    * import { Registry } from "@neotales/win-registry";
+    *
+    * using key = Registry.openKey("HKCU\\Software\\MyApp");
+    * console.log(key.unwrap());
+    * ```
      */
     unwrap() {
         if (!__classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_supported).call(this))
@@ -332,6 +347,8 @@ export class RegistryKey {
      *
      * console.log(myApp.getString("Theme"));
      * ```
+    * @throws {TypeError} When `path`/`name` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     openKey(path, access = Rights.READ) {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -356,6 +373,8 @@ export class RegistryKey {
      *
      * console.log(myApp.created);
      * ```
+    * @throws {TypeError} When `path`/`name` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     createKey(path, access = Rights.ALL_ACCESS) {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -376,6 +395,8 @@ export class RegistryKey {
      * using software = Registry.openKey("HKCU\\Software");
      * console.log(software.deleteKey("MyApp"));
      * ```
+    * @throws {TypeError} When `path`/`name` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     deleteKey(name) {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -395,6 +416,8 @@ export class RegistryKey {
      * using key = Registry.openKey("HKCU\\Software\\MyApp");
      * console.log(key.deleteValue("Theme"));
      * ```
+    * @throws {TypeError} When `path`/`name` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     deleteValue(name) {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -408,6 +431,13 @@ export class RegistryKey {
      * @returns `true` when a key tree was deleted, `false` when absent.
      * @throws {RegistryError} With `.code` `"VAEL_WIN32_ACCESS_DENIED"` /
      *   `"VAEL_WIN32_SYSTEM"` on any non-not-found failure (never swallowed).
+    * @example
+    * ```ts
+    * import { Registry } from "@neotales/win-registry";
+    *
+    * using key = Registry.openKey("HKCU\\Software\\MyApp");
+    * console.log(key.deleteTree("MyApp"));
+    * ```
      */
     deleteTree(name) {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -444,6 +474,7 @@ export class RegistryKey {
      * const info = key.stat();
      * console.log(info.subKeyCount, info.valueCount);
      * ```
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     stat() {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -471,6 +502,7 @@ export class RegistryKey {
      * using key = Registry.openKey("HKCU\\Software");
      * console.log(key.getSubKeyNames());
      * ```
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     getSubKeyNames(n) {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -501,6 +533,7 @@ export class RegistryKey {
      * using key = Registry.openKey("HKCU\\Software\\MyApp");
      * console.log(key.getValueNames());
      * ```
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     getValueNames(n) {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -620,7 +653,21 @@ export class RegistryKey {
         // payloads shorter than four bytes.
         return dwordFromBytes(data, type === Types.DWORD_BIG_ENDIAN);
     }
-    /** Unsigned alias of {@linkcode getInt32} (`REG_DWORD` is unsigned). */
+    /**
+   * Unsigned alias of {@linkcode getInt32} (`REG_DWORD` is unsigned).
+   *
+   * @param name The name of the value to read.
+   * @returns The unsigned 32-bit value.
+   * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+   * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+   * @example
+   * ```ts
+   * import { Registry } from "@neotales/win-registry";
+   *
+   * using key = Registry.openKey("HKCU\\Software\\MyApp");
+   * console.log(key.getUint32("LaunchCount"));
+   * ```
+     */
     getUint32(name) {
         return this.getInt32(name);
     }
@@ -651,7 +698,21 @@ export class RegistryKey {
         // REG_QWORD is unsigned: getBigUint64 semantics, never signed BigInt64.
         return qwordFromBytes(data);
     }
-    /** Unsigned alias of {@linkcode getInt64} (`REG_QWORD` is unsigned). */
+    /**
+   * Unsigned alias of {@linkcode getInt64} (`REG_QWORD` is unsigned).
+   *
+   * @param name The name of the value to read.
+   * @returns The unsigned 64-bit value.
+   * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+   * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+   * @example
+   * ```ts
+   * import { Registry } from "@neotales/win-registry";
+   *
+   * using key = Registry.openKey("HKCU\\Software\\MyApp");
+   * console.log(key.getUint64("Timestamp"));
+   * ```
+     */
     getUint64(name) {
         return this.getInt64(name);
     }
@@ -693,6 +754,8 @@ export class RegistryKey {
      * using key = Registry.createKey("HKCU\\Software\\MyApp");
      * key.setValue("Flag", new Uint8Array([1, 0, 0, 0]), Types.DWORD);
      * ```
+    * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     setValue(name, data, type) {
         __classPrivateFieldGet(this, _RegistryKey_instances, "m", _RegistryKey_ensureOpen).call(this);
@@ -712,6 +775,8 @@ export class RegistryKey {
      * using key = Registry.createKey("HKCU\\Software\\MyApp");
      * key.setString("Theme", "dark");
      * ```
+    * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     setString(name, value) {
         this.setValue(name, stringToWide(value), Types.SZ);
@@ -730,6 +795,8 @@ export class RegistryKey {
      * using key = Registry.createKey("HKCU\\Software\\MyApp");
      * key.setExpandString("Logs", "%USERPROFILE%\\AppData\\Local\\MyApp\\logs");
      * ```
+    * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     setExpandString(name, value) {
         this.setValue(name, stringToWide(value), Types.EXPAND_SZ);
@@ -747,6 +814,8 @@ export class RegistryKey {
      * using key = Registry.createKey("HKCU\\Software\\MyApp");
      * key.setMultiString("RecentFiles", ["a.txt", "b.txt"]);
      * ```
+    * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     setMultiString(name, value) {
         this.setValue(name, multiStringToWide(value), Types.MULTI_SZ);
@@ -764,6 +833,8 @@ export class RegistryKey {
      * using key = Registry.createKey("HKCU\\Software\\MyApp");
      * key.setBinary("State", new Uint8Array([1, 2, 3, 4]));
      * ```
+    * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+    * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
      */
     setBinary(name, data) {
         this.setValue(name, data, Types.BINARY);
@@ -785,6 +856,7 @@ export class RegistryKey {
      * using key = Registry.createKey("HKCU\\Software\\MyApp");
      * key.setInt32("LaunchCount", 3); // REG_DWORD
      * ```
+    * @throws {RangeError} When `value` is not an integer in `0..0xFFFFFFFF`.
      */
     setInt32(name, value) {
         if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
@@ -794,7 +866,22 @@ export class RegistryKey {
         writeU32(buf, value);
         this.setValue(name, buf, Types.DWORD);
     }
-    /** Unsigned alias of {@linkcode setInt32}. */
+    /**
+   * Unsigned alias of {@linkcode setInt32}.
+   *
+   * @param name The name of the value to write.
+   * @param value The unsigned 32-bit integer value.
+   * @throws {RangeError} When `value` is not an integer in `0..0xFFFFFFFF`.
+   * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+   * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+   * @example
+   * ```ts
+   * import { Registry } from "@neotales/win-registry";
+   *
+   * using key = Registry.openKey("HKCU\\Software\\MyApp");
+   * key.setUint32("LaunchCount", 3);
+   * ```
+     */
     setUint32(name, value) {
         this.setInt32(name, value);
     }
@@ -815,6 +902,7 @@ export class RegistryKey {
      * using key = Registry.createKey("HKCU\\Software\\MyApp");
      * key.setInt64("Timestamp", 9007199254740993n); // REG_QWORD
      * ```
+    * @throws {RangeError} When `value` is not a bigint in `0n..0xFFFFFFFFFFFFFFFFn`.
      */
     setInt64(name, value) {
         if (typeof value !== "bigint" || value < 0n || value > 0xffffffffffffffffn) {
@@ -824,7 +912,22 @@ export class RegistryKey {
         writeU64(buf, value);
         this.setValue(name, buf, Types.QWORD);
     }
-    /** Unsigned alias of {@linkcode setInt64}. */
+    /**
+   * Unsigned alias of {@linkcode setInt64}.
+   *
+   * @param name The name of the value to write.
+   * @param value The unsigned 64-bit integer value.
+   * @throws {RangeError} When `value` is outside `0n..0xFFFFFFFFFFFFFFFFn`.
+   * @throws {TypeError} When `name`/`path` is not a string or contains a NUL character.
+   * @throws {RegistryError} With a `VAEL_WIN32_*` code when the key is closed or the native call fails.
+   * @example
+   * ```ts
+   * import { Registry } from "@neotales/win-registry";
+   *
+   * using key = Registry.openKey("HKCU\\Software\\MyApp");
+   * key.setUint64("Timestamp", 9007199254740993n);
+   * ```
+     */
     setUint64(name, value) {
         this.setInt64(name, value);
     }

@@ -4,10 +4,35 @@
  * @module @neotales/darwin-keychain
  * @internal
  */
-/** Error thrown by Keychain operations, with a machine-readable `code`. */
+/**
+ * Error thrown by macOS Keychain vault API operations, with a machine-readable `code`.
+ *
+ * @example
+ * ```ts
+ * import { KeychainError } from "@neotales/darwin-keychain";
+ *
+ * const error = new KeychainError("VAEL_EXAMPLE", "example failure");
+ * console.log(error.code);
+ * ```
+ */
 export class KeychainError extends Error {
+    /**
+     * Creates a {@linkcode KeychainError}.
+     *
+     * @param code Machine-readable error code, e.g. `"VAEL_*"`.
+     * @param message Human-readable error message.
+     * @param options Standard `ErrorOptions`, such as `cause`.
+     * @example
+     * ```ts
+     * import { KeychainError } from "@neotales/darwin-keychain";
+     *
+     * const error = new KeychainError("VAEL_EXAMPLE", "example failure", { cause: new Error("root cause") });
+     * console.log(error.message);
+     * ```
+     */
     constructor(code, message, options) {
         super(message, options);
+        /** Machine-readable `VAEL_DARWIN_*` error code. */
         Object.defineProperty(this, "code", {
             enumerable: true,
             configurable: true,

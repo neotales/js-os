@@ -1,0 +1,192 @@
+import assert from "vael:assert";
+import test, { run } from "vael:test";
+import {
+  analyzeThrows,
+  callableViolations,
+  collectFunctionBodies,
+  collectPackageBodies,
+  exampleImportViolations,
+  extractExampleImports,
+} from "./check-jsdoc.vts";
+
+const registry = new Map<string, Map<string, Set<string>>>([
+  ["darwin-keychain", new Map<string, Set<string>>([
+    [".", new Set(["getSecret", "isAvailable", "KeychainError"])],
+    ["./vael", new Set(["getSecret", "isAvailable", "KeychainError"])],
+  ])],
+  ["win-registry", new Map<string, Set<string>>([
+    [".", new Set(["Registry", "RegistryError", "getValue"])],
+    ["./types", new Set(["stringToWide", "parseRegistryPath"])],
+  ])],
+]);
+
+test("callableViolations accepts a complete JSDoc block", () => {
+  const violations = callableViolations({
+    name: "getSecret",
+    params: ["service", "account"],
+    nonVoidReturn: true,
+    throws: true,
+    jsDoc: {
+      doc: "Reads a secret.\n",
+      tags: [
+        { kind: "param", name: "service", doc: "Service name." },
+        { kind: "param", name: "account", doc: "Account name." },
+        { kind: "return", doc: "The secret, or null." },
+        { kind: "throws", doc: "On backend failure." },
+        { kind: "example", doc: "```ts\nimport { getSecret } from \"@neotales/darwin-keychain\";\n```" },
+      ],
+    },
+  });
+  assert.strictEquals(JSON.stringify(violations), "[]");
+});
+
+test("callableViolations reports missing @param per parameter", () => {
+  const violations = callableViolations({
+    name: "getSecret",
+    params: ["service", "account"],
+    nonVoidReturn: true,
+    throws: false,
+    jsDoc: {
+      doc: "Reads a secret.\n",
+      tags: [
+        { kind: "param", name: "service", doc: "Service name." },
+        { kind: "return", doc: "The secret." },
+        { kind: "example", doc: "```ts\nconst x = 1;\n```" },
+      ],
+    },
+  });
+  assert.strictEquals(violations.length, 1);
+  assert.strictEquals(violations[0]?.includes("missing @param for 'account'"), true);
+});
+
+test("callableViolations reports missing @returns for non-void returns only", () => {
+  const missing = callableViolations({
+    name: "getSecret",
+    params: [],
+    nonVoidReturn: true,
+    throws: false,
+    jsDoc: { doc: "Reads.\n", tags: [{ kind: "example", doc: "```ts\nconst x = 1;\n```" }] },
+  });
+  assert.strictEquals(missing.some((v) => v.includes("missing @returns")), true);
+  const voidOk = callableViolations({
+    name: "saveSecret",
+    params: [],
+    nonVoidReturn: false,
+    throws: false,
+    jsDoc: { doc: "Writes.\n", tags: [{ kind: "example", doc: "```ts\nconst x = 1;\n```" }] },
+  });
+  assert.strictEquals(voidOk.some((v) => v.includes("missing @returns")), false);
+});
+
+test("callableViolations reports missing @throws and unfenced @example", () => {
+  const violations = callableViolations({
+    name: "saveSecret",
+    params: ["secret"],
+    nonVoidReturn: false,
+    throws: true,
+    jsDoc: {
+      doc: "Writes.\n",
+      tags: [
+        { kind: "param", name: "secret", doc: "Bytes." },
+        { kind: "example", doc: "saveSecret(new Uint8Array());" },
+      ],
+    },
+  });
+  assert.strictEquals(violations.some((v) => v.includes("missing @throws")), true);
+  assert.strictEquals(violations.some((v) => v.includes("fenced code block")), true);
+});
+
+test("extractExampleImports parses named, type, aliased and bare imports", () => {
+  const imports = extractExampleImports(
+    [
+      "import { getSecret, isAvailable as avail } from \"@neotales/darwin-keychain\";",
+      "import { type Registry, RegistryError } from '@neotales/win-registry';",
+      "import { stringToWide } from \"@neotales/win-registry/types\";",
+      "import { local } from \"./vault.ts\";",
+    ].join("\n"),
+  );
+  assert.strictEquals(JSON.stringify(imports), JSON.stringify([
+    { specifier: "@neotales/darwin-keychain", symbols: ["getSecret", "isAvailable"] },
+    { specifier: "@neotales/win-registry", symbols: ["Registry", "RegistryError"] },
+    { specifier: "@neotales/win-registry/types", symbols: ["stringToWide"] },
+  ]));
+});
+
+test("exampleImportViolations accepts exact package, subpath and symbols", () => {
+  const violations = exampleImportViolations(
+    extractExampleImports("import { getSecret } from \"@neotales/darwin-keychain/vael\";"),
+    "vael.ts getSecret",
+    registry,
+  );
+  assert.strictEquals(JSON.stringify(violations), "[]");
+});
+
+test("exampleImportViolations rejects unknown package, subpath and symbol", () => {
+  const unknownPkg = exampleImportViolations(
+    extractExampleImports("import { x } from \"@neotales/nope\";"),
+    "f.ts f",
+    registry,
+  );
+  assert.strictEquals(unknownPkg[0]?.includes("unknown package"), true);
+  const badSubpath = exampleImportViolations(
+    extractExampleImports("import { getSecret } from \"@neotales/darwin-keychain/ffi\";"),
+    "f.ts f",
+    registry,
+  );
+  assert.strictEquals(badSubpath[0]?.includes("not in its deno.json exports"), true);
+  const badSymbol = exampleImportViolations(
+    extractExampleImports("import { nope } from \"@neotales/darwin-keychain\";"),
+    "f.ts f",
+    registry,
+  );
+  assert.strictEquals(badSymbol[0]?.includes("does not export 'nope'"), true);
+  const wrongSubpathSymbol = exampleImportViolations(
+    extractExampleImports("import { stringToWide } from \"@neotales/win-registry\";"),
+    "f.ts f",
+    registry,
+  );
+  assert.strictEquals(wrongSubpathSymbol[0]?.includes("does not export 'stringToWide'"), true);
+});
+
+test("throw analysis propagates through validator callees", () => {
+  const analysis = collectPackageBodies(new Map([["core.ts", [
+    "function validatePart(name: string, value: string): void {",
+    "  if (!value) throw new RangeError('empty');",
+    "}",
+    "function getSecretSync(service: string): string {",
+    "  validatePart('service', service);",
+    "  return service;",
+    "}",
+    "function isAvailable(): boolean { return true; }",
+  ].join("\n")]]));
+  assert.strictEquals(analysis.anyThrowing.has("getSecretSync"), true);
+  assert.strictEquals(analysis.anyThrowing.has("validatePart"), true);
+  assert.strictEquals(analysis.anyThrowing.has("isAvailable"), false);
+});
+
+test("throw analysis distinguishes interface-style all-throwing names", () => {
+  const bodies = collectFunctionBodies("core.ts", [
+    "export const backend = {",
+    "  openKey(hkey: bigint): bigint { throw new Error('no'); },",
+    "  deleteKey(hkey: bigint): number { return 0; },",
+    "};",
+  ].join("\n"));
+  const analysis = analyzeThrows(bodies, []);
+  assert.strictEquals(analysis.allThrowing.has("openKey"), true);
+  assert.strictEquals(analysis.allThrowing.has("deleteKey"), false);
+});
+
+test("throw analysis reads @throws from JSDoc into the throwing set", () => {
+  const analysis = collectPackageBodies(new Map([["core.ts", [
+    "/**",
+    " * Does a thing.",
+    " * @throws {RangeError} When the value is empty.",
+    " */",
+    "export function saveSecret(value: string): void {",
+    "  use(value);",
+    "}",
+  ].join("\n")]]));
+  assert.strictEquals(analysis.anyThrowing.has("saveSecret"), true);
+});
+
+if ((import.meta as { main?: boolean }).main) await run();

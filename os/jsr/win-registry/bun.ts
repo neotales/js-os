@@ -5,7 +5,8 @@
  */
 
 import { backend, open as bunOpen } from "./bun_ffi.ts";
-import { createRegistryApi, type RegistryCoreApi } from "./registry_core.ts";
+import { createRegistryApi, type RegistryCoreApi, type CreateKeyResult, type OpenKeyOptions, type RegistryOptions, type RegistryKey } from "./registry_core.ts";
+import type { Key, KeyStat, NamedRegValue, RegValue, RootKeyName } from "./types.ts";
 
 const api: RegistryCoreApi = createRegistryApi({
   isAvailable: (): boolean => {
@@ -15,30 +16,444 @@ const api: RegistryCoreApi = createRegistryApi({
   getDriverAsync: async () => { bunOpen(); return backend; },
 });
 
-export const createKey: typeof api.createKey = api.createKey;
-export const createKeySync: typeof api.createKeySync = api.createKeySync;
-export const deleteKey: typeof api.deleteKey = api.deleteKey;
-export const deleteKeySync: typeof api.deleteKeySync = api.deleteKeySync;
-export const deleteTree: typeof api.deleteTree = api.deleteTree;
-export const deleteTreeSync: typeof api.deleteTreeSync = api.deleteTreeSync;
-export const deleteValue: typeof api.deleteValue = api.deleteValue;
-export const deleteValueSync: typeof api.deleteValueSync = api.deleteValueSync;
-export const getValue: typeof api.getValue = api.getValue;
-export const getValueSync: typeof api.getValueSync = api.getValueSync;
-export const isAvailable: typeof api.isAvailable = api.isAvailable;
-export const isRegistryAvailable: typeof api.isRegistryAvailable = api.isRegistryAvailable;
-export const listKeys: typeof api.listKeys = api.listKeys;
-export const listKeysSync: typeof api.listKeysSync = api.listKeysSync;
-export const listValues: typeof api.listValues = api.listValues;
-export const listValuesSync: typeof api.listValuesSync = api.listValuesSync;
-export const openKey: typeof api.openKey = api.openKey;
-export const openKeySync: typeof api.openKeySync = api.openKeySync;
-export const Registry: typeof api.Registry = api.Registry;
-export const RegistryKey: typeof api.RegistryKey = api.RegistryKey;
-export const setValue: typeof api.setValue = api.setValue;
-export const setValueSync: typeof api.setValueSync = api.setValueSync;
-export const statKey: typeof api.statKey = api.statKey;
-export const statKeySync: typeof api.statKeySync = api.statKeySync;
+/**
+ * Asynchronously creates or opens a registry key and returns a handle to it.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional access rights preset and registry view.
+ * @returns The opened key plus whether it was newly created.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { createKey } from "@neotales/win-registry/bun";
+ *
+ * const { key, created } = await createKey("HKCU", "Software\\MyApp");
+ * console.log(created, key.path);
+ * key.close();
+ * ```
+ */
+export const createKey: (root: RootKeyName, subkey: string, options?: OpenKeyOptions) => Promise<CreateKeyResult> = api.createKey;
+
+/**
+ * Synchronously creates or opens a registry key and returns a handle to it.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional access rights preset and registry view.
+ * @returns The opened key plus whether it was newly created.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { createKeySync } from "@neotales/win-registry/bun";
+ *
+ * const { key, created } = createKeySync("HKCU", "Software\\MyApp");
+ * console.log(created, key.path);
+ * key.close();
+ * ```
+ */
+export const createKeySync: (root: RootKeyName, subkey: string, options?: OpenKeyOptions) => CreateKeyResult = api.createKeySync;
+
+/**
+ * Asynchronously deletes an empty registry subkey.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns `true` when a key was deleted, `false` when absent.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { deleteKey } from "@neotales/win-registry/bun";
+ *
+ * console.log(await deleteKey("HKCU", "Software\\MyApp"));
+ * ```
+ */
+export const deleteKey: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<boolean> = api.deleteKey;
+
+/**
+ * Synchronously deletes an empty registry subkey.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns `true` when a key was deleted, `false` when absent.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { deleteKeySync } from "@neotales/win-registry/bun";
+ *
+ * console.log(deleteKeySync("HKCU", "Software\\MyApp"));
+ * ```
+ */
+export const deleteKeySync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => boolean= api.deleteKeySync;
+
+/**
+ * Asynchronously deletes a registry subkey and all descendants recursively.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns `true` when a key tree was deleted, `false` when absent.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With `.code` `"VAEL_WIN32_INVALID_ARGUMENT"` for a predefined root, or a `VAEL_WIN32_*` code on backend failures.
+ * @example
+ * ```ts
+ * import { deleteTree } from "@neotales/win-registry/bun";
+ *
+ * console.log(await deleteTree("HKCU", "Software\\MyApp"));
+ * ```
+ */
+export const deleteTree: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<boolean> = api.deleteTree;
+
+/**
+ * Synchronously deletes a registry subkey and all descendants recursively.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns `true` when a key tree was deleted, `false` when absent.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With `.code` `"VAEL_WIN32_INVALID_ARGUMENT"` for a predefined root, or a `VAEL_WIN32_*` code on backend failures.
+ * @example
+ * ```ts
+ * import { deleteTreeSync } from "@neotales/win-registry/bun";
+ *
+ * console.log(deleteTreeSync("HKCU", "Software\\MyApp"));
+ * ```
+ */
+export const deleteTreeSync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => boolean= api.deleteTreeSync;
+
+/**
+ * Asynchronously deletes a named value.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param name Value name, or `null`/omitted for the default value.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns `true` when a value was deleted, `false` when absent.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { deleteValue } from "@neotales/win-registry/bun";
+ *
+ * console.log(await deleteValue("HKCU", "Software\\MyApp", "Theme"));
+ * ```
+ */
+export const deleteValue: (root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions) => Promise<boolean> = api.deleteValue;
+
+/**
+ * Synchronously deletes a named value.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param name Value name, or `null`/omitted for the default value.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns `true` when a value was deleted, `false` when absent.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { deleteValueSync } from "@neotales/win-registry/bun";
+ *
+ * console.log(deleteValueSync("HKCU", "Software\\MyApp", "Theme"));
+ * ```
+ */
+export const deleteValueSync: (root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions) => boolean= api.deleteValueSync;
+
+/**
+ * Asynchronously reads a typed registry value.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param name Value name, or `null`/omitted for the default value.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns The typed value, or `null` when the key or value is absent.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { getValue } from "@neotales/win-registry/bun";
+ *
+ * console.log(await getValue("HKCU", "Software\\MyApp", "Theme"));
+ * ```
+ */
+export const getValue: (root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions) => Promise<RegValue | null> = api.getValue;
+
+/**
+ * Synchronously reads a typed registry value.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param name Value name, or `null`/omitted for the default value.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns The typed value, or `null` when the key or value is absent.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { getValueSync } from "@neotales/win-registry/bun";
+ *
+ * console.log(getValueSync("HKCU", "Software\\MyApp", "Theme"));
+ * ```
+ */
+export const getValueSync: (root: RootKeyName, subkey: string, name?: string | null, options?: RegistryOptions) => RegValue | null= api.getValueSync;
+
+/**
+ * Reports whether a Windows Registry backend is available in the current runtime.
+ *
+ * @returns `true` when registry operations are supported on the current runtime (alias of {@linkcode isRegistryAvailable}).
+ * @example
+ * ```ts
+ * import { isAvailable } from "@neotales/win-registry/bun";
+ *
+ * if (isAvailable()) {
+ *   console.log("Registry operations are supported.");
+ * }
+ * ```
+ */
+export const isAvailable: () => boolean = api.isAvailable;
+
+/**
+ * Reports whether a Windows Registry backend is available in the current runtime.
+ *
+ * @returns `true` when registry operations are supported on the current runtime.
+ * @example
+ * ```ts
+ * import { isRegistryAvailable } from "@neotales/win-registry/bun";
+ *
+ * if (isRegistryAvailable()) {
+ *   console.log("Registry operations are supported.");
+ * }
+ * ```
+ */
+export const isRegistryAvailable: () => boolean = api.isRegistryAvailable;
+
+/**
+ * Asynchronously lists immediate subkey names under `subkey`.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns The immediate subkey names.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { listKeys } from "@neotales/win-registry/bun";
+ *
+ * console.log(await listKeys("HKCU", "Software"));
+ * ```
+ */
+export const listKeys: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<string[]> = api.listKeys;
+
+/**
+ * Synchronously lists immediate subkey names under `subkey`.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns The immediate subkey names.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { listKeysSync } from "@neotales/win-registry/bun";
+ *
+ * console.log(listKeysSync("HKCU", "Software"));
+ * ```
+ */
+export const listKeysSync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => string[]= api.listKeysSync;
+
+/**
+ * Asynchronously enumerates all values attached to `subkey`.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns The named typed values stored under `subkey`.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { listValues } from "@neotales/win-registry/bun";
+ *
+ * console.log(await listValues("HKCU", "Software\\MyApp"));
+ * ```
+ */
+export const listValues: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<NamedRegValue[]> = api.listValues;
+
+/**
+ * Synchronously enumerates all values attached to `subkey`.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns The named typed values stored under `subkey`.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { listValuesSync } from "@neotales/win-registry/bun";
+ *
+ * console.log(listValuesSync("HKCU", "Software\\MyApp"));
+ * ```
+ */
+export const listValuesSync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => NamedRegValue[]= api.listValuesSync;
+
+/**
+ * Asynchronously opens an existing registry key.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional access rights preset and registry view.
+ * @returns The opened key; close it (or use `using`) when done.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With `.code` `"VAEL_WIN32_NOT_FOUND"` when the key does not exist, or another `VAEL_WIN32_*` code on backend failures.
+ * @example
+ * ```ts
+ * import { openKey } from "@neotales/win-registry/bun";
+ *
+ * using key = await openKey("HKCU", "Software\\MyApp");
+ * console.log(key.path);
+ * ```
+ */
+export const openKey: (root: RootKeyName, subkey: string, options?: OpenKeyOptions) => Promise<RegistryKey> = api.openKey;
+
+/**
+ * Synchronously opens an existing registry key.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional access rights preset and registry view.
+ * @returns The opened key; close it (or use `using`) when done.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With `.code` `"VAEL_WIN32_NOT_FOUND"` when the key does not exist, or another `VAEL_WIN32_*` code on backend failures.
+ * @example
+ * ```ts
+ * import { openKeySync } from "@neotales/win-registry/bun";
+ *
+ * using key = openKeySync("HKCU", "Software\\MyApp");
+ * console.log(key.path);
+ * ```
+ */
+export const openKeySync: (root: RootKeyName, subkey: string, options?: OpenKeyOptions) => RegistryKey = api.openKeySync;
+
+/**
+ * Windows Registry API facade bound to this entrypoint's backend.
+ *
+ * Exposes the predefined root keys (`HKCR`, `HKCU`, `HKLM`, `HKU`, `HKPD`, `HKCC`) plus the `openKey`, `createKey`, and `deleteKey` operations. Root key properties return fresh handles each time and never need closing.
+ *
+ * @throws {RegistryError} From `openKey`/`createKey`/`deleteKey` with a `VAEL_WIN32_*` code on backend failures, and {TypeError} when a path argument is not a string or contains NUL.
+ * @example
+ * ```ts
+ * import { Registry } from "@neotales/win-registry/bun";
+ *
+ * using key = Registry.openKey("HKCU\\Software");
+ * console.log(key.getSubKeyNames());
+ * ```
+ */
+export const Registry: {
+  readonly HKCR: Key;
+  readonly HKCU: Key;
+  readonly HKLM: Key;
+  readonly HKU: Key;
+  readonly HKPD: Key;
+  readonly HKCC: Key;
+  openKey: {
+    (path: string, access?: number): Key;
+    (key: Key, path: string, access?: number): Key;
+  };
+  createKey: {
+    (path: string, access?: number): Key;
+    (key: Key, path: string, access?: number): Key;
+  };
+  deleteKey: {
+    (path: string): void;
+    (key: Key, path: string): void;
+  };
+} = api.Registry;
+
+export { RegistryKey } from "./registry_core.ts";
+/**
+ * Asynchronously creates/opens `subkey` and writes a typed registry value.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param name Value name, or `null`/omitted for the default value.
+ * @param value The typed value to write (`{ type, value }`).
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { setValue } from "@neotales/win-registry/bun";
+ *
+ * await setValue("HKCU", "Software\\MyApp", "Theme", { type: "sz", value: "dark" });
+ * ```
+ */
+export const setValue: (root: RootKeyName, subkey: string, name: string | null | undefined, value: RegValue, options?: RegistryOptions) => Promise<void> = api.setValue;
+
+/**
+ * Synchronously creates/opens `subkey` and writes a typed registry value.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param name Value name, or `null`/omitted for the default value.
+ * @param value The typed value to write (`{ type, value }`).
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { setValueSync } from "@neotales/win-registry/bun";
+ *
+ * setValueSync("HKCU", "Software\\MyApp", "Theme", { type: "sz", value: "dark" });
+ * ```
+ */
+export const setValueSync: (root: RootKeyName, subkey: string, name: string | null | undefined, value: RegValue, options?: RegistryOptions) => void= api.setValueSync;
+
+/**
+ * Asynchronously queries subkey/value counts and metadata for `subkey`.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns Key statistics for `subkey`.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { statKey } from "@neotales/win-registry/bun";
+ *
+ * console.log(await statKey("HKCU", "Software\\MyApp"));
+ * ```
+ */
+export const statKey: (root: RootKeyName, subkey: string, options?: RegistryOptions) => Promise<KeyStat> = api.statKey;
+
+/**
+ * Synchronously queries subkey/value counts and metadata for `subkey`.
+ *
+ * @param root Predefined root hive name (`"HKCU"`, `"HKLM"`, …).
+ * @param subkey Subkey path relative to `root`.
+ * @param options Optional registry view (`"default"` | `"64"` | `"32"`).
+ * @returns Key statistics for `subkey`.
+ * @throws {TypeError} When `subkey` or `name` is not a string or contains a NUL character.
+ * @throws {RegistryError} With a `VAEL_WIN32_*` code on backend failures (for example `VAEL_WIN32_ACCESS_DENIED`, `VAEL_WIN32_NOT_FOUND`, or `VAEL_UNSUPPORTED_PLATFORM` on non-Windows hosts).
+ * @example
+ * ```ts
+ * import { statKeySync } from "@neotales/win-registry/bun";
+ *
+ * console.log(statKeySync("HKCU", "Software\\MyApp"));
+ * ```
+ */
+export const statKeySync: (root: RootKeyName, subkey: string, options?: RegistryOptions) => KeyStat= api.statKeySync;
+
 export { RegistryError } from "./registry_error.ts";
 export type { CreateKeyResult, OpenKeyOptions, RegistryOptions } from "./registry_core.ts";
 export {

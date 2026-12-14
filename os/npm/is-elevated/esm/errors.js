@@ -4,10 +4,35 @@
  * @module @neotales/is-elevated
  * @internal
  */
-/** Error thrown when elevation cannot be determined, with a machine-readable `code`. */
+/**
+ * Error thrown by elevation detection operations, with a machine-readable `code`.
+ *
+ * @example
+ * ```ts
+ * import { ElevationError } from "@neotales/is-elevated";
+ *
+ * const error = new ElevationError("VAEL_EXAMPLE", "example failure");
+ * console.log(error.code);
+ * ```
+ */
 export class ElevationError extends Error {
+    /**
+     * Creates a {@linkcode ElevationError}.
+     *
+     * @param code Machine-readable error code, e.g. `"VAEL_*"`.
+     * @param message Human-readable error message.
+     * @param options Standard `ErrorOptions`, such as `cause`.
+     * @example
+     * ```ts
+     * import { ElevationError } from "@neotales/is-elevated";
+     *
+     * const error = new ElevationError("VAEL_EXAMPLE", "example failure", { cause: new Error("root cause") });
+     * console.log(error.message);
+     * ```
+     */
     constructor(code, message, options) {
         super(message, options);
+        /** Machine-readable `VAEL_*` error code. */
         Object.defineProperty(this, "code", {
             enumerable: true,
             configurable: true,
