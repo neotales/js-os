@@ -17,6 +17,10 @@ import {
 } from "./release-preflight.vts";
 import { groupCommits, parseConventionalSubject, sanitizeSubject } from "./release-notes.vts";
 
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value));
+}
+
 test("strict bare SemVer tag regex accepts family tags", () => {
   assert.strictEquals(parseBareSemverTag("v0.1.0-alpha.1")?.version, "0.1.0-alpha.1");
   assert.strictEquals(parseBareSemverTag("v0.1.0-alpha.1")?.distTag, "alpha");
@@ -121,7 +125,7 @@ test("buildPlan builds a topological, version-aligned plan", () => {
   assert.strictEquals(plan.order.join(","), "a,b");
   assert.strictEquals(plan.distTag, "alpha");
   assert.strictEquals(plan.version, "0.1.0-alpha.1");
-  comparePlan(structuredClone(plan), structuredClone(plan));
+  comparePlan(cloneJson(plan), cloneJson(plan));
   assert.throws(() => buildPlan("v2026.01.01-r1", packages, new Map()));
 });
 
@@ -145,13 +149,13 @@ test("comparePlan enforces TOCTOU: identical plans and publish->skip pass", () =
     ],
   };
   // Identical plan passes.
-  comparePlan(structuredClone(base), structuredClone(base));
+  comparePlan(cloneJson(base), cloneJson(base));
   // Registry appeared between preflight and publish: publish -> skip-* is
   // the only tolerated transition (both fields, either skip spelling).
-  const driftedToSkip = structuredClone(base);
+  const driftedToSkip = cloneJson(base);
   driftedToSkip.packages[0]!.jsrAction = "skip-existing";
   driftedToSkip.packages[0]!.npmAction = "verified-skip";
-  comparePlan(structuredClone(base), driftedToSkip);
+  comparePlan(cloneJson(base), driftedToSkip);
 });
 
 test("comparePlan fails closed on identity, order, and reverse drift (integrity is per-job)", () => {
@@ -172,9 +176,9 @@ test("comparePlan fails closed on identity, order, and reverse drift (integrity 
   // headers/timestamps can differ between CI jobs); npm verified-skip does
   // the per-job sha512 check against the registry instead, so an integrity
   // drift alone must NOT fail the plan comparison.
-  const integrityDrift = structuredClone(base);
+  const integrityDrift = cloneJson(base);
   integrityDrift.packages[0]!.integrity = "sha512-changed";
-  comparePlan(structuredClone(base), integrityDrift);
+  comparePlan(cloneJson(base), integrityDrift);
 
   const mutations: Array<(p: typeof base) => void> = [
     (p) => { p.packages[0]!.name = "@neotales/other"; },
@@ -187,15 +191,15 @@ test("comparePlan fails closed on identity, order, and reverse drift (integrity 
     (p) => { p.packages[0]!.jsrAction = "skip-existing"; },
   ];
   for (const mutate of mutations) {
-    const actual = structuredClone(base);
+    const actual = cloneJson(base);
     mutate(actual);
     if (actual.packages[0]!.jsrAction === "skip-existing") {
-      const expected = structuredClone(base);
+      const expected = cloneJson(base);
       expected.packages[0]!.jsrAction = "skip-existing";
       expected.packages[0]!.npmAction = "verified-skip";
-      assert.throws(() => comparePlan(expected, structuredClone(base)));
+      assert.throws(() => comparePlan(expected, cloneJson(base)));
     } else {
-      assert.throws(() => comparePlan(structuredClone(base), actual));
+      assert.throws(() => comparePlan(cloneJson(base), actual));
     }
   }
 });
