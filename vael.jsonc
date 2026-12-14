@@ -69,6 +69,14 @@
       "command": "vjs --no-config --no-allow-remote --no-npm --node-globals eng/scripts/test-matrix.vts",
       "description": "Run selected or full runtime matrix"
     },
+    "bench": {
+      "command": "BENCH_TIER=full vjs eng/bench.vts",
+      "description": "Run full multi-runtime benchmarks; writes .build/bench.json and docs/benchmarks.md"
+    },
+    "bench:fast": {
+      "command": "BENCH_TIER=fast vjs eng/bench.vts",
+      "description": "Run fast multi-runtime benchmarks; writes .build/bench.json and docs/benchmarks.md"
+    },
     "release:preflight": {
       "command": "vjs eng/release-preflight.vts --preflight --skip-registry",
       "description": "Offline dry-run: manifest alignment, deno dry-run, and pack checks"

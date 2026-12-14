@@ -1,0 +1,305 @@
+/**
+ * VaelJS orchestrator for the portable multi-runtime benchmark suite.
+ *
+ * Runs `eng/bench-core.ts` (hot micro-benchmarks plus fresh-process
+ * cold-import measurements) on each requested runtime — vjs, vjs-lite, bun,
+ * node, deno — and writes two artifacts, both from measured values only:
+ *
+ * - `.build/bench.json` — structured report (gitignored build output)
+ * - `docs/benchmarks.md` — formatted Markdown baseline committed to the repo
+ *
+ * Configuration via environment (VaelJS does not reliably forward trailing
+ * CLI args, see issue 0001):
+ * - `BENCH_RUNTIMES` — comma list, default `vjs,vjs-lite,bun,node,deno`
+ * - `BENCH_TIER` — `fast` (default here) or `full`; the `bench` task sets
+ *   `full`, `bench:fast` sets `fast`
+ * - `BENCH_COLD_REPS` — fresh-process reps per (runtime, package), default 5
+ * - `BENCH_TIMEOUT_MS` — per-child timeout for hot runs, default 300000
+ *
+ * No case touches a live keychain, credential store, or registry; see
+ * `eng/bench-core.ts`. This script never publishes or pushes anything.
+ */
+import { cmd } from "vael:exec";
+import { ensureDirSync, readTextFileSync, writeTextFileSync } from "vael:fs";
+import { get } from "vael:env";
+import { join } from "vael:path";
+
+const PACKAGES = ["darwin-keychain", "is-elevated", "linux-libsecret", "win-cred", "win-registry"] as const;
+const root = join(import.meta.dirname, "..");
+const corePath = join(root, "eng", "bench-core.ts");
+
+type Rec = Record<string, unknown>;
+
+function settingList(name: string, allowed: readonly string[], fallback: readonly string[]): string[] {
+  const raw = get(name);
+  if (raw === undefined || raw.trim() === "") return [...fallback];
+  const values = raw.split(",").map((v) => v.trim()).filter((v) => v !== "");
+  if (values.length === 0) throw new Error(`${name} must name at least one value`);
+  if (values.some((v) => !allowed.includes(v))) throw new Error(`${name} contains an unsupported value: ${values.join(",")}`);
+  if (new Set(values).size !== values.length) throw new Error(`${name} contains duplicates`);
+  return values;
+}
+
+function intSetting(name: string, fallback: number, min: number, max: number): number {
+  const raw = get(name);
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`${name} must be an integer in ${min}..${max}`);
+  return n;
+}
+
+const tierRaw = (get("BENCH_TIER") ?? "fast").trim();
+if (tierRaw !== "fast" && tierRaw !== "full") throw new Error("BENCH_TIER must be fast or full");
+const tier: "fast" | "full" = tierRaw;
+const runtimes = settingList("BENCH_RUNTIMES", ["vjs", "vjs-lite", "bun", "node", "deno"], ["vjs", "vjs-lite", "bun", "node", "deno"]);
+const coldReps = intSetting("BENCH_COLD_REPS", 5, 1, 25);
+const hotTimeoutMs = intSetting("BENCH_TIMEOUT_MS", 300_000, 5_000, 1_800_000);
+const coldTimeoutMs = 60_000;
+
+/** argv prefix per runtime; deno gets the minimal permissions bench-core needs. */
+function launcher(runtime: string): string[] {
+  switch (runtime) {
+    case "vjs": return ["vjs", corePath];
+    case "vjs-lite": return ["vjs-lite", corePath];
+    case "bun": return ["bun", corePath];
+    case "node": return ["node", corePath];
+    case "deno": return ["deno", "run", "--allow-read", "--allow-env", "--allow-sys", corePath];
+    default: throw new Error(`unknown runtime ${runtime}`);
+  }
+}
+
+function versionArgv(runtime: string): string[] {
+  return runtime === "deno" ? ["deno", "--version"] : [runtime, "--version"];
+}
+
+interface ChildOut { ok: boolean; stdout: string; detail: string }
+
+async function runChild(argv: string[], env: Record<string, string>, timeoutMs: number): Promise<ChildOut> {
+  try {
+    const [program, ...args] = argv;
+    const result = await cmd(program as string, args, { cwd: root })
+      .envs(env)
+      .timeout(timeoutMs)
+      .maxOutputBytes(8 * 1024 * 1024)
+      .output();
+    const stdout = result.text();
+    const stderr = result.errorText().trim();
+    if (result.timedOut) return { ok: false, stdout, detail: `timed out after ${timeoutMs}ms` };
+    if (!result.success) {
+      const first = (stderr || stdout).split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "");
+      return { ok: false, stdout, detail: first ?? `exit ${result.code}` };
+    }
+    return { ok: true, stdout, detail: "" };
+  } catch (error) {
+    const e = error as Error & { output?: { text(): string; errorText(): string } };
+    const fromOutput = e.output ? `${e.output.text()}\n${e.output.errorText()}` : "";
+    const first = fromOutput.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "");
+    return { ok: false, stdout: "", detail: first ?? (error instanceof Error ? error.message : String(error)) };
+  }
+}
+
+function parsePrefixed(stdout: string, prefix: string): Rec | null {
+  for (const line of stdout.split(/\r?\n/)) {
+    if (line.startsWith(prefix)) {
+      try { return JSON.parse(line.slice(prefix.length)) as Rec; } catch { return null; }
+    }
+  }
+  return null;
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 === 1 ? s[m] as number : ((s[m - 1] as number) + (s[m] as number)) / 2;
+}
+
+/** Measured environment facts only; null where the host does not answer. */
+async function probeEnvironment(): Promise<Rec> {
+  let cpuModel: string | null = null;
+  let logicalCores: number | null = null;
+  try {
+    const cpuinfo = readTextFileSync("/proc/cpuinfo");
+    const models = cpuinfo.split(/\r?\n/).filter((l) => l.startsWith("model name")).length;
+    if (models > 0) logicalCores = models;
+    const first = cpuinfo.split(/\r?\n/).find((l) => l.startsWith("model name"));
+    if (first) cpuModel = first.split(":", 2)[1]?.trim() ?? null;
+  } catch { /* not Linux/procfs: fall through to uname/nproc */ }
+  let osPretty: string | null = null;
+  try {
+    const rel = readTextFileSync("/etc/os-release");
+    const line = rel.split(/\r?\n/).find((l) => l.startsWith("PRETTY_NAME="));
+    if (line) osPretty = line.slice("PRETTY_NAME=".length).replace(/^"|"$/g, "");
+  } catch { /* unavailable */ }
+  let uname: string | null = null;
+  const u = await runChild(["uname", "-srm"], {}, 10_000);
+  if (u.ok) uname = u.stdout.trim().split(/\r?\n/)[0]?.trim() ?? null;
+  if (logicalCores === null) {
+    const n = await runChild(["nproc"], {}, 10_000);
+    if (n.ok) { const v = Number(n.stdout.trim()); if (Number.isSafeInteger(v) && v > 0) logicalCores = v; }
+  }
+  return { cpuModel, logicalCores, os: uname, osPretty };
+}
+
+const failures: string[] = [];
+const environment = await probeEnvironment();
+const runtimeReports: Rec = {};
+
+for (const runtime of runtimes) {
+  console.log(`bench: ${runtime} (tier=${tier})`);
+  const report: Rec = { version: null, versionError: null, hot: null, cold: {} };
+  runtimeReports[runtime] = report;
+
+  const ver = await runChild(versionArgv(runtime), {}, 15_000);
+  if (ver.ok) report.version = ver.stdout.trim().split(/\r?\n/)[0]?.trim() ?? null;
+  else { report.versionError = ver.detail; }
+
+  const hot = await runChild(launcher(runtime), {
+    BENCH_MODE: "hot",
+    BENCH_RUNTIME: runtime,
+    BENCH_TIER: tier,
+  }, hotTimeoutMs);
+  const hotJson = hot.ok ? parsePrefixed(hot.stdout, "BENCH_JSON:") : null;
+  if (hotJson) {
+    report.hot = hotJson;
+  } else {
+    const detail = hot.ok ? "no BENCH_JSON line in output" : hot.detail;
+    report.hotError = detail;
+    failures.push(`${runtime} hot: ${detail}`);
+  }
+
+  const cold: Rec = {};
+  report.cold = cold;
+  for (const pkg of PACKAGES) {
+    const samples: number[] = [];
+    let error: string | null = null;
+    for (let rep = 0; rep < coldReps; rep++) {
+      const out = await runChild(launcher(runtime), {
+        BENCH_MODE: "cold",
+        BENCH_PKG: pkg,
+        BENCH_RUNTIME: runtime,
+      }, coldTimeoutMs);
+      const json = out.ok ? parsePrefixed(out.stdout, "BENCH_COLD_JSON:") : null;
+      if (json && json.status === "ok" && typeof json.importMs === "number") {
+        samples.push(json.importMs);
+      } else {
+        error = !out.ok ? out.detail
+          : json ? `cold status=${String(json.status)} error=${String(json.error ?? "unknown")}`
+          : "no BENCH_COLD_JSON line in output";
+        break;
+      }
+    }
+    cold[pkg] = error === null
+      ? { status: "ok", reps: coldReps, importMs: samples, medianMs: median(samples), minMs: samples.length ? Math.min(...samples) : null, maxMs: samples.length ? Math.max(...samples) : null }
+      : { status: "error", error, importMs: samples, medianMs: null };
+    if (error !== null) failures.push(`${runtime} cold ${pkg}: ${error}`);
+  }
+}
+
+const generatedAt = new Date().toISOString();
+const reproduction = `BENCH_TIER=${tier} BENCH_RUNTIMES=${runtimes.join(",")} BENCH_COLD_REPS=${coldReps} vjs eng/bench.vts`;
+const reportDoc: Rec = {
+  schema: 1,
+  generatedAt,
+  tier,
+  coldReps,
+  runtimes,
+  packages: [...PACKAGES],
+  environment,
+  reproduction,
+  results: runtimeReports,
+};
+
+const buildDir = join(root, ".build");
+const docsDir = join(root, "docs");
+ensureDirSync(buildDir);
+ensureDirSync(docsDir);
+const jsonPath = join(buildDir, "bench.json");
+const mdPath = join(docsDir, "benchmarks.md");
+writeTextFileSync(jsonPath, `${JSON.stringify(reportDoc, null, 2)}\n`);
+writeTextFileSync(mdPath, renderMarkdown(reportDoc));
+console.log(`bench: wrote ${jsonPath}`);
+console.log(`bench: wrote ${mdPath}`);
+if (failures.length > 0) {
+  throw new Error(`bench failures (${failures.length}):\n${failures.map((f) => `  - ${f}`).join("\n")}`);
+}
+console.log("bench: ok");
+
+function numText(v: unknown, digits: number): string {
+  return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "—";
+}
+function intText(v: unknown): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "—";
+  return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+function strText(v: unknown): string {
+  return typeof v === "string" && v !== "" ? v : "—";
+}
+
+function renderMarkdown(doc: Rec): string {
+  const env = doc.environment as Rec;
+  const lines: string[] = [];
+  lines.push("# Benchmarks", "");
+  lines.push(
+    "Measured baseline for the five OS packages (`darwin-keychain`, `is-elevated`,",
+    "`linux-libsecret`, `win-cred`, `win-registry`), generated by `eng/bench.vts`.",
+    "Every number below is measured on the host that produced this file; values a",
+    "runtime does not expose are shown as `—`, never estimated.", "",
+  );
+  lines.push(`- Generated: ${strText(doc.generatedAt)}`);
+  lines.push(`- Tier: \`${strText(doc.tier)}\` · Cold-import reps: ${String(doc.coldReps)}`);
+  lines.push(`- CPU: ${strText(env.cpuModel)} (${env.logicalCores === null || env.logicalCores === undefined ? "—" : `${String(env.logicalCores)} logical cores`})`);
+  lines.push(`- OS: ${strText(env.osPretty)} — ${strText(env.os)}`);
+  lines.push(`- Reproduce: \`${strText(doc.reproduction)}\``, "");
+
+  lines.push("## Runtimes", "", "| Runtime | Version (measured `--version`) |", "| --- | --- |");
+  for (const runtime of doc.runtimes as string[]) {
+    const r = (doc.results as Rec)[runtime] as Rec;
+    lines.push(`| ${runtime} | ${strText(r.version)} |`);
+  }
+  lines.push("");
+
+  lines.push("## Cold import (zero-TLA proof)", "",
+    "Fresh process per rep; median of the reps, timing one dynamic `import()` of the",
+    "package barrel (`os/npm/<pkg>/esm/mod.js`). Fast, flat numbers across packages",
+    "show imports do no top-level await / FFI / store work. Full samples are in",
+    "`.build/bench.json`.", "",
+    "| Package | " + (doc.runtimes as string[]).join(" | ") + " |",
+    "| --- | " + (doc.runtimes as string[]).map(() => "---").join(" | ") + " |");
+  for (const pkg of doc.packages as string[]) {
+    const cells = (doc.runtimes as string[]).map((runtime) => {
+      const cold = ((doc.results as Rec)[runtime] as Rec).cold as Rec;
+      const entry = cold[pkg] as Rec;
+      return entry.status === "ok" ? `${numText(entry.medianMs, 2)} ms` : `error`;
+    });
+    lines.push(`| ${pkg} | ${cells.join(" | ")} |`);
+  }
+  lines.push("");
+
+  lines.push("## Hot micro-benchmarks", "",
+    "Safe, non-mutating cases over in-memory data only (no live keychain, credential",
+    "store, or registry is touched). `ops/sec` is the median of measured batches;",
+    "`MiB/s` is present only for byte/codec cases.", "");
+  for (const pkg of doc.packages as string[]) {
+    lines.push(`### ${pkg}`, "", "| Case | Runtime | ops/sec | p50 µs/op | p95 µs/op | MiB/s |", "| --- | --- | ---: | ---: | ---: | ---: |");
+    for (const runtime of doc.runtimes as string[]) {
+      const hot = ((doc.results as Rec)[runtime] as Rec).hot as Rec | null;
+      if (!hot) { lines.push(`| — | ${runtime} | error | — | — | — |`); continue; }
+      for (const c of hot.results as Rec[]) {
+        if (c.package !== pkg) continue;
+        lines.push(c.status === "ok"
+          ? `| ${strText(c.case)} | ${runtime} | ${intText(c.opsPerSec)} | ${numText(c.p50Us, 1)} | ${numText(c.p95Us, 1)} | ${numText(c.mibPerSec, 2)} |`
+          : `| ${strText(c.case)} | ${runtime} | error: ${strText(c.error)} | — | — | — |`);
+      }
+    }
+    lines.push("");
+  }
+  lines.push("## Reproduction", "",
+    "```bash",
+    strText(doc.reproduction),
+    "```", "",
+    "Or via tasks: `vjs tasks bench` (full tier) / `vjs tasks bench:fast` (fast tier).",
+    "Set `BENCH_RUNTIMES` (comma list of `vjs,vjs-lite,bun,node,deno`) to run a subset.",
+    "Deno runs with `--allow-read --allow-env --allow-sys` only (local files, env, uid probe).", "");
+  return `${lines.join("\n")}\n`;
+}
