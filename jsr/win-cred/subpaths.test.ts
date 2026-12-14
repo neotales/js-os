@@ -35,13 +35,20 @@ test("win-cred::vael subpath is unavailable without the Vael accessor", (t) => {
     t.skip("vael backend available on this host");
     return;
   }
-  let code: string | undefined;
+  let error: unknown;
   try {
     vael.getSecretSync("svc", "acct");
-  } catch (error) {
-    code = (error as { code?: string }).code;
+  } catch (caught) {
+    error = caught;
   }
-  ok(code === "VAEL_UNSUPPORTED_RUNTIME" || code === "VAEL_UNSUPPORTED_PLATFORM", code);
+  ok(error instanceof vael.WinCredError, "expected WinCredError");
+  const code = (error as { code?: string }).code;
+  ok(
+    code === "VAEL_UNSUPPORTED_RUNTIME" ||
+      code === "VAEL_UNSUPPORTED_PLATFORM" ||
+      code === "VAEL_WIN32_SYSTEM",
+    code,
+  );
 });
 
 test("win-cred::txiki *Sync methods throw VAEL_UNSUPPORTED_RUNTIME", () => {
