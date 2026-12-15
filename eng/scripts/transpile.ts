@@ -63,7 +63,7 @@ async function transpile(name: string): Promise<void> {
         },
         keywords: runtimeKeywords(name),
         dependencies: workspaceDependencies(mappings),
-        optionalDependencies: name === "is-elevated" ? { koffi: "^2.9.0" } : undefined,
+        optionalDependencies: name === "is-elevated" ? { koffi: "^3.5.0" } : undefined,
       },
       async postBuild() {
         await Deno.copyFile(join(source, "README.md"), join(outDir, "README.md"));

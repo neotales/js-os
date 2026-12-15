@@ -31,6 +31,6 @@
     "test:types": "deno check --no-lock jsr/test/typecheck.ts"
   },
   "devDependencies": {
-    "playwright": "1.65.0"
+    "playwright": "1.66.0"
   }
 }

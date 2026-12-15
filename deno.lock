@@ -1,15 +1,15 @@
 {
   "version": "5",
   "specifiers": {
-    "npm:playwright@1.65.0": "1.65.0"
+    "npm:playwright@1.66.0": "1.66.0"
   },
   "npm": {
-    "playwright-core@1.65.0": {
-      "integrity": "sha512-vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA==",
+    "playwright-core@1.66.0": {
+      "integrity": "sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==",
       "bin": true
     },
-    "playwright@1.65.0": {
-      "integrity": "sha512-F3AMWcR44qMBt4kq+6Kb6mX7bjGXshktKFOPULd7reED6ZJWevjbNRqysP7q+AATE9kdPEZBibex1BYsvpVoeA==",
+    "playwright@1.66.0": {
+      "integrity": "sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==",
       "dependencies": [
         "playwright-core"
       ],
@@ -19,7 +19,7 @@
   "workspace": {
     "packageJson": {
       "dependencies": [
-        "npm:playwright@1.65.0"
+        "npm:playwright@1.66.0"
       ]
     }
   }
