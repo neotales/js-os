@@ -224,4 +224,4 @@ can never be replaced, so the next version is the fix.
 | `--expect-plan` mismatch | The tag tree changed between the preflight and publish jobs, or an action moved `skip-* -> publish`. Nothing published; re-run the release from a tag that matches the approved plan. |
 | Publish job: OIDC token exchange fails | Trusted publisher mismatch: wrong repo (`js-lib` vs `js-os`), wrong workflow filename (must be `release.yml`), or environment mismatch (job and npm config must both say `production`). Fix the npm settings above; mind the 2-day expiry. |
 | Publish job: version already uploaded | Usually a prior partial run succeeded for that package. Re-run the same tag — preflight turns it into `verified-skip`/`skip-existing` — unless the npm integrity differs, in which case bump. |
-| `vjs check` / `actionlint` fails in CI but passed locally | Toolchain drift. CI pins VaelJS `v0.0.0-alpha.16`, Bun, Node, and Deno; reproduce with `vjs tasks` at those pins before pushing. |
+| `vjs check` / `actionlint` fails in CI but passed locally | Toolchain drift. CI pins VaelJS `v0.0.0-alpha.18`, Bun, Node, and Deno; reproduce with `vjs tasks` at those pins before pushing. |

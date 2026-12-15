@@ -14,7 +14,7 @@ Choose the `vjs` archive matching your operating system and architecture, downlo
 example, on Linux x86-64:
 
 ```sh
-version=v0.0.0-alpha.16
+version=v0.0.0-alpha.18
 archive="vjs-${version}-linux-amd64.tar.gz"
 base="https://github.com/neotales/vaeljs/releases/download/${version}"
 curl --fail --location --show-error "${base}/${archive}" -o "$archive"

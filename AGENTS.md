@@ -10,7 +10,7 @@ are not publishable.
 > [`CHANGELOG.md`](./CHANGELOG.md) for the breaking changes and migration guide
 > before upgrading, and [`RELEASE.md`](./RELEASE.md) for the release process.
 
-## Tasks (VaelJS `v0.0.0-alpha.16`)
+## Tasks (VaelJS `v0.0.0-alpha.18`)
 
 Tasks live in `vael.jsonc`; `vjs tasks` lists them and `vjs <task>` runs one.
 
